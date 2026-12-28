@@ -1,0 +1,238 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WUFFLY – Dein Rudel. Deine Community.</title>
+<style>
+:root {
+  --green:#233D32;
+  --sage:#E8EFE7;
+  --cream:#F5F0E7;
+  --orange:#D99A65;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  font-family:Arial,sans-serif;
+  background:var(--cream);
+  color:var(--green);
+}
+header {
+  background:var(--green);
+  color:white;
+  padding:25px 18px;
+  text-align:center;
+}
+header h1 { margin:0; letter-spacing:3px; }
+header p { margin:8px 0 0; }
+nav {
+  display:flex;
+  justify-content:center;
+  gap:8px;
+  padding:12px;
+  background:white;
+  position:sticky;
+  top:0;
+}
+button {
+  border:0;
+  border-radius:20px;
+  padding:11px 15px;
+  background:var(--sage);
+  color:var(--green);
+  font-weight:bold;
+  cursor:pointer;
+}
+button.active, .primary {
+  background:var(--green);
+  color:white;
+}
+main {
+  max-width:650px;
+  margin:22px auto;
+  padding:0 15px 40px;
+}
+.card {
+  background:white;
+  border-radius:18px;
+  padding:18px;
+  margin-bottom:16px;
+  box-shadow:0 3px 12px #233d3212;
+}
+h2 { margin-top:0; }
+.dog-photo {
+  width:100%;
+  height:220px;
+  object-fit:cover;
+  border-radius:13px;
+  background:var(--sage);
+}
+input, textarea {
+  width:100%;
+  padding:12px;
+  margin:7px 0 14px;
+  border:1px solid #ccd5ca;
+  border-radius:10px;
+  font:inherit;
+}
+label { font-weight:bold; }
+.hidden { display:none; }
+.small { color:#64766b; font-size:14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>WUFFLY 🐾</h1>
+  <p>Dein Rudel. Deine Community.</p>
+</header>
+
+<nav>
+  <button class="active" onclick="showPage('feed',this)">Feed</button>
+  <button onclick="showPage('dogs',this)">Hunde</button>
+  <button onclick="showPage('create',this)">＋ Profil</button>
+  <button onclick="showPage('about',this)">Über uns</button>
+</nav>
+
+<main>
+<section id="feed">
+  <div class="card">
+    <h2>Willkommen bei WUFFLY!</h2>
+    <p>Eine Community, in der Freundschaften entstehen, gemeinsame Abenteuer beginnen und jeder Hund seinen Platz findet.</p>
+  </div>
+  <div class="card">
+    <h2>🐕 Das erwartet dich</h2>
+    <p>Entdecke Hunde aus deiner Umgebung, lerne ihre Menschen kennen und finde neue gemeinsame Abenteuer.</p>
+  </div>
+</section>
+
+<section id="dogs" class="hidden">
+  <h2>Unsere Hunde</h2>
+  <div id="dogList"></div>
+</section>
+
+<section id="create" class="hidden">
+  <div class="card">
+    <h2>🐾 Hundeprofil erstellen</h2>
+    <form id="dogForm">
+      <label>Name des Hundes *</label>
+      <input id="dogName" required placeholder="Zum Beispiel Luna">
+
+      <label>Rasse</label>
+      <input id="dogBreed" placeholder="Zum Beispiel Golden Retriever">
+
+      <label>Alter</label>
+      <input id="dogAge" placeholder="Zum Beispiel 3 Jahre">
+
+      <label>Wohnort</label>
+      <input id="dogCity" placeholder="Zum Beispiel Nürnberg">
+
+      <label>Über deinen Hund</label>
+      <textarea id="dogBio" rows="3" placeholder="Was macht deinen Hund besonders?"></textarea>
+
+      <label>Foto auswählen</label>
+      <input id="dogPhoto" type="file" accept="image/*">
+      <img id="photoPreview" class="dog-photo hidden" alt="Fotovorschau">
+
+      <button class="primary" type="submit">Profil erstellen</button>
+    </form>
+    <p class="small">Dies ist eine Demo. Profile werden vorerst nur in diesem geöffneten Browser gespeichert.</p>
+  </div>
+</section>
+
+<section id="about" class="hidden">
+  <div class="card">
+    <h2>Über WUFFLY</h2>
+    <p>WUFFLY soll Menschen und Hunde zusammenbringen.</p>
+    <p>Unser Startpunkt ist Nürnberg und Umgebung. Von dort aus möchten wir Schritt für Schritt wachsen.</p>
+    <p><strong>Dein Rudel. Deine Community.</strong></p>
+  </div>
+</section>
+</main>
+
+<script>
+let dogs = [
+  {name:"Luna",breed:"Golden Retriever",age:"3 Jahre",city:"Nürnberg",bio:"Liebt Spaziergänge und neue Freunde!",photo:""},
+  {name:"Milo",breed:"Dackel",age:"2 Jahre",city:"Fürth",bio:"Klein, neugierig und abenteuerlustig.",photo:""}
+];
+
+let selectedPhoto = "";
+
+function showPage(id,button) {
+  document.querySelectorAll("main section").forEach(s=>s.classList.add("hidden"));
+  document.getElementById(id).classList.remove("hidden");
+  document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+  button.classList.add("active");
+  if(id==="dogs") renderDogs();
+}
+
+document.getElementById("dogPhoto").addEventListener("change",function(e) {
+  const file=e.target.files[0];
+  if(!file) return;
+  if(!file.type.startsWith("image/")) {
+    alert("Bitte wähle eine Bilddatei aus.");
+    return;
+  }
+  if(file.size>5*1024*1024) {
+    alert("Das Foto darf höchstens 5 MB groß sein.");
+    this.value="";
+    return;
+  }
+  const reader=new FileReader();
+  reader.onload=function(event) {
+    selectedPhoto=event.target.result;
+    const preview=document.getElementById("photoPreview");
+    preview.src=selectedPhoto;
+    preview.classList.remove("hidden");
+  };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById("dogForm").addEventListener("submit",function(e) {
+  e.preventDefault();
+  dogs.push({
+    name:document.getElementById("dogName").value,
+    breed:document.getElementById("dogBreed").value,
+    age:document.getElementById("dogAge").value,
+    city:document.getElementById("dogCity").value,
+    bio:document.getElementById("dogBio").value,
+    photo:selectedPhoto
+  });
+  this.reset();
+  selectedPhoto="";
+  document.getElementById("photoPreview").classList.add("hidden");
+  renderDogs();
+  showPage("dogs",document.querySelectorAll("nav button")[1]);
+});
+
+function renderDogs() {
+  const list=document.getElementById("dogList");
+  list.innerHTML="";
+  dogs.forEach(dog=>{
+    const card=document.createElement("div");
+    card.className="card";
+    if(dog.photo) {
+      const img=document.createElement("img");
+      img.src=dog.photo;
+      img.className="dog-photo";
+      img.alt="Foto von "+dog.name;
+      card.appendChild(img);
+    }
+    const title=document.createElement("h2");
+    title.textContent="🐶 "+dog.name;
+    card.appendChild(title);
+    const info=document.createElement("p");
+    info.textContent=[dog.breed,dog.age,dog.city].filter(Boolean).join(" · ");
+    card.appendChild(info);
+    const bio=document.createElement("p");
+    bio.textContent=dog.bio;
+    card.appendChild(bio);
+    list.appendChild(card);
+  });
+}
+renderDogs();
+</script>
+</body>
+</html>
