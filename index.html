@@ -287,6 +287,9 @@ footer {
 <script>
 const STORAGE_KEY = "wuffly_profiles_v1";
 const HAZARD_STORAGE_KEY = "wuffly_hazards_v1";
+// Öffentlicher Supabase-Schlüssel; Zugriffe werden zusätzlich durch RLS begrenzt.
+const SUPABASE_URL = "https://tkamqwqgikqggugbsfgl.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_dAvZkOoMjn6q4Hk02ISiSA_zEbvhobK";
 let hazards = [];
 let hazardMap = null;
 let hazardMarkers = [];
@@ -533,14 +536,35 @@ function resetForm() {
   $("photoPreview").src = "";
 }
 
-function loadHazards() {
+async function loadHazards() {
   try {
-    const saved = localStorage.getItem(HAZARD_STORAGE_KEY);
-    hazards = saved ? JSON.parse(saved) : [];
-    if (!Array.isArray(hazards)) hazards = [];
+    const response = await fetch(
+      SUPABASE_URL + "/rest/v1/hazard_reports?select=id,category,place,description,latitude,longitude,created_at&status=eq.approved&order=created_at.desc",
+      {
+        headers: {
+          "apikey": SUPABASE_PUBLISHABLE_KEY,
+          "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY
+        }
+      }
+    );
+    if (!response.ok) throw new Error("Supabase-Lesezugriff fehlgeschlagen: " + response.status);
+    const rows = await response.json();
+    hazards = rows.map(row => ({
+      id: row.id,
+      type: row.category,
+      place: row.place,
+      description: row.description,
+      lat: row.latitude === null ? null : Number(row.latitude),
+      lng: row.longitude === null ? null : Number(row.longitude),
+      createdAt: row.created_at,
+      status: "approved"
+    }));
+    renderHazards();
   } catch(error) {
     hazards = [];
-    alert("Gespeicherte Warnungen konnten nicht geladen werden.");
+    renderHazards();
+    console.error(error);
+    alert("Gemeinsame Gefahrenmeldungen konnten gerade nicht geladen werden. Bitte später erneut versuchen.");
   }
 }
 
@@ -618,31 +642,49 @@ function renderHazards() {
   renderHazardMarkers();
 }
 
-$("hazardForm").addEventListener("submit", event => {
+$("hazardForm").addEventListener("submit", async event => {
   event.preventDefault();
   const report = {
-    id: "hazard-" + Date.now(),
-    type: $("hazardType").value,
+    category: $("hazardType").value,
     place: $("hazardPlace").value.trim(),
     description: $("hazardDescription").value.trim(),
-    lat: selectedHazardPoint ? selectedHazardPoint.lat : null,
-    lng: selectedHazardPoint ? selectedHazardPoint.lng : null,
-    createdAt: new Date().toISOString(),
-    status: "unverified"
+    latitude: selectedHazardPoint ? Number(selectedHazardPoint.lat.toFixed(2)) : null,
+    longitude: selectedHazardPoint ? Number(selectedHazardPoint.lng.toFixed(2)) : null,
+    status: "pending"
   };
-  if(!report.place || !report.description) {
-    alert("Bitte Ort und Beschreibung ausfüllen.");
+  if(report.place.length < 2 || report.description.length < 5) {
+    alert("Bitte Ort (mindestens 2 Zeichen) und Beschreibung (mindestens 5 Zeichen) ausfüllen.");
     return;
   }
-  hazards.push(report);
-  if(saveHazards()) {
+  const submitButton = $("hazardForm").querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  submitButton.textContent = "Wird gesendet …";
+  try {
+    const response = await fetch(SUPABASE_URL + "/rest/v1/hazard_reports", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY,
+        "Prefer": "return=minimal"
+      },
+      body: JSON.stringify(report)
+    });
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error("Supabase-Einreichung fehlgeschlagen: " + response.status + " " + details);
+    }
     $("hazardForm").reset();
     selectedHazardPoint = null;
     $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
-    renderHazards();
-    alert("Die Warnung wurde auf diesem Gerät gespeichert. Sie ist noch nicht öffentlich sichtbar.");
-  } else {
-    hazards.pop();
+    renderHazardMarkers();
+    alert("Danke! Deine Meldung wurde zur Prüfung eingereicht. Sie erscheint erst nach Freigabe auf der gemeinsamen Karte.");
+  } catch(error) {
+    console.error(error);
+    alert("Die Meldung konnte nicht gesendet werden. Bitte Internetverbindung und Supabase-Einstellungen prüfen.");
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = "Warnung speichern";
   }
 });
 
