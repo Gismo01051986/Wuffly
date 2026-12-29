@@ -610,7 +610,7 @@ function renderHazardMarkers() {
     marker.bindPopup(
       "<strong>" + escapeHTML(item.type) + "</strong><br>" +
       escapeHTML(item.place) + "<br>" +
-      escapeHTML(item.description) + "<br><em>Noch ungeprüft</em>"
+      escapeHTML(item.description) + "<br><em>Von WUFFLY freigegeben</em>"
     );
     hazardMarkers.push(marker);
   });
@@ -633,7 +633,7 @@ function renderHazards() {
     const date = new Date(item.createdAt).toLocaleString("de-DE");
     return '<div class="card">' +
       '<strong>' + escapeHTML(item.type) + '</strong> ' +
-      '<span class="hazard-status">Ungeprüft</span>' +
+      '<span class="hazard-status">Freigegeben</span>' +
       '<p><strong>Ort:</strong> ' + escapeHTML(item.place) + '</p>' +
       '<p>' + escapeHTML(item.description) + '</p>' +
       '<p class="muted">' + escapeHTML(date) + '</p>' +
