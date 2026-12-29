@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>WUFFLY | Dein Rudel. Deine Community.</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
 :root {
   --green:#233D32;
@@ -118,6 +119,12 @@ label { font-weight:bold; color:var(--green); }
 .dog-card h3 { margin-bottom:5px; color:var(--green); }
 .muted { color:#68756d; font-size:14px; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.leaflet-container { font-family:Arial,sans-serif; }
+#hazardList .card { border:1px solid #e8eee8; }
+.hazard-status { display:inline-block;padding:5px 9px;border-radius:20px;background:#fff0d9;color:#80501f;font-size:12px;font-weight:bold; }
+#hazardForm select {
+  width:100%;padding:12px;margin:7px 0 15px;border:1px solid #d5ddd5;border-radius:10px;font:inherit;background:white;
+}
 #photoPreview {
   display:none;
   width:100%;
@@ -151,6 +158,7 @@ footer {
 <nav>
   <button class="active" data-page="feed">Feed</button>
   <button data-page="dogs">Hunde</button>
+  <button data-page="hazards">Gefahrenkarte</button>
   <button data-page="create">＋ Profil</button>
   <button data-page="about">Über uns</button>
 </nav>
@@ -177,6 +185,50 @@ footer {
   <h2>🐕 Hunde entdecken</h2>
   <p class="muted">Beispielprofile und Profile, die du auf diesem Gerät angelegt hast.</p>
   <div id="dogList"></div>
+</section>
+
+<section id="hazards">
+  <div class="hero">
+    <h1>Gefahrenkarte 🗺️</h1>
+    <p>Teile Hinweise zu möglichen Gefahren für Hunde in deiner Umgebung. Neue Meldungen sind zunächst ungeprüft.</p>
+  </div>
+  <div class="card">
+    <h2>Warnungen auf der Karte</h2>
+    <p class="muted">Tippe auf die Karte, um den ungefähren Ort einer Meldung auszuwählen. Du kannst auch ohne genaue Koordinaten einen Ortsnamen eintragen.</p>
+    <div id="hazardMap" role="application" aria-label="Karte mit Gefahrenmeldungen" style="height:360px;border-radius:14px;overflow:hidden;background:#e8efe7"></div>
+    <p id="mapSelection" class="muted" aria-live="polite">Noch kein Kartenpunkt ausgewählt.</p>
+    <label for="hazardFilter">Gefahrenart anzeigen</label>
+    <select id="hazardFilter">
+      <option value="all">Alle Gefahren</option>
+      <option value="Giftköder">Möglicher Giftköder</option>
+      <option value="Scharfe Gegenstände">Glasscherben / scharfe Gegenstände</option>
+      <option value="Baustelle / Sperrung">Baustelle / Sperrung</option>
+      <option value="Sonstige Gefahr">Sonstige Gefahr</option>
+    </select>
+    <div id="hazardList"></div>
+  </div>
+  <div class="card">
+    <h2>Gefahr melden</h2>
+    <form id="hazardForm">
+      <label for="hazardType">Art der Gefahr</label>
+      <select id="hazardType" required>
+        <option value="Giftköder">Möglicher Giftköder</option>
+        <option value="Scharfe Gegenstände">Glasscherben / scharfe Gegenstände</option>
+        <option value="Baustelle / Sperrung">Baustelle / Sperrung</option>
+        <option value="Sonstige Gefahr">Sonstige Gefahr</option>
+      </select>
+      <label for="hazardPlace">Ort oder Gegend</label>
+      <input id="hazardPlace" maxlength="100" placeholder="z. B. Parkname oder Straße" required>
+      <label for="hazardDescription">Beschreibung</label>
+      <textarea id="hazardDescription" maxlength="500" rows="3" placeholder="Was wurde beobachtet? Bitte sachlich beschreiben." required></textarea>
+      <p class="muted">Optional: Wähle den ungefähren Ort durch Tippen auf die Karte. Teile keine privaten Wohnadressen.</p>
+      <div class="actions">
+        <button class="primary" type="submit">Warnung speichern</button>
+        <button class="secondary" type="button" id="clearHazardLocation">Kartenpunkt entfernen</button>
+      </div>
+    </form>
+  </div>
+  <div class="notice"><strong>Wichtiger Sicherheitshinweis:</strong> Nichts Verdächtiges berühren oder untersuchen. Halte Hunde fern und informiere bei akuter Gefahr die zuständigen örtlichen Stellen. Bei möglicher Aufnahme eines Giftstoffs sofort tierärztliche Hilfe holen. WUFFLY-Meldungen sind keine behördliche Bestätigung.</div>
 </section>
 
 <section id="create">
@@ -231,8 +283,14 @@ footer {
   WUFFLY · Dein Rudel. Deine Community. 🐾
 </footer>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 const STORAGE_KEY = "wuffly_profiles_v1";
+const HAZARD_STORAGE_KEY = "wuffly_hazards_v1";
+let hazards = [];
+let hazardMap = null;
+let hazardMarkers = [];
+let selectedHazardPoint = null;
 
 const exampleDogs = [
   {
@@ -293,6 +351,11 @@ function showPage(page) {
     b.classList.toggle("active", b.dataset.page === page);
   });
   if(page === "dogs") renderDogs();
+  if(page === "hazards") {
+    initHazardMap();
+    setTimeout(() => hazardMap && hazardMap.invalidateSize(), 100);
+    renderHazards();
+  }
   window.scrollTo(0,0);
 }
 
@@ -470,7 +533,128 @@ function resetForm() {
   $("photoPreview").src = "";
 }
 
+function loadHazards() {
+  try {
+    const saved = localStorage.getItem(HAZARD_STORAGE_KEY);
+    hazards = saved ? JSON.parse(saved) : [];
+    if (!Array.isArray(hazards)) hazards = [];
+  } catch(error) {
+    hazards = [];
+    alert("Gespeicherte Warnungen konnten nicht geladen werden.");
+  }
+}
+
+function saveHazards() {
+  try {
+    localStorage.setItem(HAZARD_STORAGE_KEY, JSON.stringify(hazards));
+    return true;
+  } catch(error) {
+    alert("Die Warnung konnte nicht gespeichert werden. Möglicherweise ist der Browserspeicher voll.");
+    return false;
+  }
+}
+
+function initHazardMap() {
+  if(hazardMap || !window.L) return;
+  hazardMap = L.map("hazardMap").setView([49.4521, 11.0767], 11);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+  }).addTo(hazardMap);
+
+  hazardMap.on("click", event => {
+    selectedHazardPoint = {
+      lat: Number(event.latlng.lat.toFixed(5)),
+      lng: Number(event.latlng.lng.toFixed(5))
+    };
+    $("mapSelection").textContent = "Kartenpunkt ausgewählt (ungefähr): " +
+      selectedHazardPoint.lat + ", " + selectedHazardPoint.lng;
+    renderHazardMarkers();
+  });
+  renderHazardMarkers();
+}
+
+function renderHazardMarkers() {
+  if(!hazardMap) return;
+  hazardMarkers.forEach(marker => marker.remove());
+  hazardMarkers = [];
+
+  const filter = $("hazardFilter") ? $("hazardFilter").value : "all";
+  hazards.filter(item => filter === "all" || item.type === filter).forEach(item => {
+    if(typeof item.lat !== "number" || typeof item.lng !== "number") return;
+    const marker = L.marker([item.lat,item.lng]).addTo(hazardMap);
+    marker.bindPopup(
+      "<strong>" + escapeHTML(item.type) + "</strong><br>" +
+      escapeHTML(item.place) + "<br>" +
+      escapeHTML(item.description) + "<br><em>Noch ungeprüft</em>"
+    );
+    hazardMarkers.push(marker);
+  });
+
+  if(selectedHazardPoint) {
+    const selected = L.circleMarker([selectedHazardPoint.lat,selectedHazardPoint.lng], {
+      radius:8,color:"#233D32",fillColor:"#D99A65",fillOpacity:0.9
+    }).addTo(hazardMap);
+    selected.bindPopup("Ausgewählter ungefährer Meldeort");
+    hazardMarkers.push(selected);
+  }
+}
+
+function renderHazards() {
+  const list = $("hazardList");
+  if(!list) return;
+  const filter = $("hazardFilter").value;
+  const visible = hazards.filter(item => filter === "all" || item.type === filter);
+  list.innerHTML = visible.length ? visible.slice().reverse().map(item => {
+    const date = new Date(item.createdAt).toLocaleString("de-DE");
+    return '<div class="card">' +
+      '<strong>' + escapeHTML(item.type) + '</strong> ' +
+      '<span class="hazard-status">Ungeprüft</span>' +
+      '<p><strong>Ort:</strong> ' + escapeHTML(item.place) + '</p>' +
+      '<p>' + escapeHTML(item.description) + '</p>' +
+      '<p class="muted">' + escapeHTML(date) + '</p>' +
+      '</div>';
+  }).join("") : '<p class="muted">Noch keine Meldungen in dieser Kategorie.</p>';
+  renderHazardMarkers();
+}
+
+$("hazardForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const report = {
+    id: "hazard-" + Date.now(),
+    type: $("hazardType").value,
+    place: $("hazardPlace").value.trim(),
+    description: $("hazardDescription").value.trim(),
+    lat: selectedHazardPoint ? selectedHazardPoint.lat : null,
+    lng: selectedHazardPoint ? selectedHazardPoint.lng : null,
+    createdAt: new Date().toISOString(),
+    status: "unverified"
+  };
+  if(!report.place || !report.description) {
+    alert("Bitte Ort und Beschreibung ausfüllen.");
+    return;
+  }
+  hazards.push(report);
+  if(saveHazards()) {
+    $("hazardForm").reset();
+    selectedHazardPoint = null;
+    $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
+    renderHazards();
+    alert("Die Warnung wurde auf diesem Gerät gespeichert. Sie ist noch nicht öffentlich sichtbar.");
+  } else {
+    hazards.pop();
+  }
+});
+
+$("hazardFilter").addEventListener("change", renderHazards);
+$("clearHazardLocation").addEventListener("click", () => {
+  selectedHazardPoint = null;
+  $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
+  renderHazardMarkers();
+});
+
 loadDogs();
+loadHazards();
 </script>
 </body>
 </html>
