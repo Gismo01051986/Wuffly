@@ -224,6 +224,7 @@ footer {
       <p class="muted">Wähle den Meldeort per GPS oder tippe auf die Karte. Der Marker lässt sich danach verschieben. Teile keine privaten Wohnadressen.</p>
       <div class="actions">
         <button class="secondary" type="button" id="useCurrentHazardLocation">📍 Aktuellen Standort verwenden</button>
+        <button class="secondary" type="button" id="saveHazardLocationUpdate" hidden onclick="savePendingHazardLocation()">Standort für Meldung speichern</button>
         <button class="secondary" type="button" id="clearHazardLocation">Kartenpunkt entfernen</button>
         <button class="primary" type="submit">Warnung speichern</button>
       </div>
@@ -604,6 +605,47 @@ async function voteHazard(reportId, vote) {
   }
 }
 
+function getHazardOwnerKey() {
+  const keyName = 'wuffly_hazard_owner_key_v1';
+  let key = localStorage.getItem(keyName);
+  if (!key) { key = crypto.randomUUID(); localStorage.setItem(keyName, key); }
+  return key;
+}
+
+function getOwnedHazardIds() {
+  try { const ids = JSON.parse(localStorage.getItem('wuffly_owned_hazard_ids_v1') || '[]'); return Array.isArray(ids) ? ids : []; }
+  catch (_) { return []; }
+}
+
+function startHazardLocationUpdate(reportId) {
+  const item = hazards.find(h => h.id === reportId);
+  if (!item || !getOwnedHazardIds().includes(reportId)) { alert('Diese Meldung kann auf diesem Gerät nicht bearbeitet werden.'); return; }
+  window.pendingHazardLocationUpdateId = reportId;
+  $('hazardMap').scrollIntoView({behavior:'smooth', block:'center'});
+  $('mapSelection').textContent = 'Wähle den Standort auf der Karte oder nutze die GPS-Auswahl.';
+  $('saveHazardLocationUpdate').hidden = false;
+}
+
+async function savePendingHazardLocation() {
+  const reportId = window.pendingHazardLocationUpdateId;
+  if (!reportId || !selectedHazardPoint) { alert('Bitte zuerst einen Standort auf der Karte auswählen.'); return; }
+  try {
+    const response = await fetch(SUPABASE_URL + '/rest/v1/rpc/update_hazard_location', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','apikey':SUPABASE_PUBLISHABLE_KEY,'Authorization':'Bearer ' + SUPABASE_PUBLISHABLE_KEY},
+      body:JSON.stringify({p_report_id:reportId,p_owner_key:getHazardOwnerKey(),p_latitude:selectedHazardPoint.lat,p_longitude:selectedHazardPoint.lng})
+    });
+    if (!response.ok) throw new Error(await response.text());
+    if (await response.json() !== true) throw new Error('Meldung nicht berechtigt oder nicht mehr offen.');
+    window.pendingHazardLocationUpdateId = null;
+    $('saveHazardLocationUpdate').hidden = true;
+    await loadHazards();
+    alert('Standort ergänzt. Die Meldung sollte jetzt auch als Kartenmarker erscheinen.');
+  } catch(error) {
+    console.error(error);
+    alert('Standort konnte nicht gespeichert werden. Bitte zuerst supabase/update_hazard_location.sql in Supabase ausführen.');
+  }
+}
 function saveHazards() {
   try {
     localStorage.setItem(HAZARD_STORAGE_KEY, JSON.stringify(hazards));
@@ -691,6 +733,9 @@ function renderHazards() {
       '<p><strong>Ort:</strong> ' + escapeHTML(item.place) + '</p>' +
       '<p>' + escapeHTML(item.description) + '</p>' +
       '<p class="muted">' + escapeHTML(date) + '</p>' +
+      ((!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) && getOwnedHazardIds().includes(item.id)
+        ? '<div class="notice"><strong>Noch kein genauer Standort</strong><p>Du kannst den Meldeort auf der Karte nachtragen.</p><button class="secondary" data-report-id="' + escapeHTML(item.id) + '" onclick="startHazardLocationUpdate(this.dataset.reportId)">📍 Standort ergänzen</button></div>'
+        : '') +
       '<div class="notice"><strong>Community-Rückmeldungen</strong>' +
       '<p>⚠️ Gefahr bestätigt: ' + (item.confirmations || 0) + ' · Entwarnung: ' + (item.clearances || 0) + '</p>' +
       '<p class="muted">Rückmeldungen sind persönliche Hinweise, keine sichere Prüfung vor Ort.</p>' +
@@ -710,7 +755,8 @@ $("hazardForm").addEventListener("submit", async event => {
     description: $("hazardDescription").value.trim(),
     latitude: selectedHazardPoint ? Number(selectedHazardPoint.lat.toFixed(5)) : null,
     longitude: selectedHazardPoint ? Number(selectedHazardPoint.lng.toFixed(5)) : null,
-    status: "pending"
+    status: "pending",
+    owner_key: getHazardOwnerKey()
   };
   if(report.place.length < 2 || report.description.length < 5) {
     alert("Bitte Ort (mindestens 2 Zeichen) und Beschreibung (mindestens 5 Zeichen) ausfüllen.");
@@ -726,13 +772,19 @@ $("hazardForm").addEventListener("submit", async event => {
         "Content-Type": "application/json",
         "apikey": SUPABASE_PUBLISHABLE_KEY,
         "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY,
-        "Prefer": "return=minimal"
+        "Prefer": "return=representation"
       },
       body: JSON.stringify(report)
     });
     if (!response.ok) {
       const details = await response.text();
       throw new Error("Supabase-Einreichung fehlgeschlagen: " + response.status + " " + details);
+    }
+    const createdRows = await response.json();
+    if (createdRows && createdRows[0] && createdRows[0].id) {
+      const ids = getOwnedHazardIds();
+      ids.push(createdRows[0].id);
+      localStorage.setItem("wuffly_owned_hazard_ids_v1", JSON.stringify([...new Set(ids)]));
     }
     $("hazardForm").reset();
     selectedHazardPoint = null;
