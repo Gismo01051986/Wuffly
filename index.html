@@ -536,35 +536,68 @@ function resetForm() {
   $("photoPreview").src = "";
 }
 
+function getVoterKey() {
+  const keyName = "wuffly_hazard_voter_key_v1";
+  let key = localStorage.getItem(keyName);
+  if (!key) {
+    key = crypto.randomUUID();
+    localStorage.setItem(keyName, key);
+  }
+  return key;
+}
+
 async function loadHazards() {
   try {
-    const response = await fetch(
-      SUPABASE_URL + "/rest/v1/hazard_reports?select=id,category,place,description,latitude,longitude,created_at&status=eq.approved&order=created_at.desc",
-      {
-        headers: {
-          "apikey": SUPABASE_PUBLISHABLE_KEY,
-          "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY
-        }
-      }
-    );
-    if (!response.ok) throw new Error("Supabase-Lesezugriff fehlgeschlagen: " + response.status);
-    const rows = await response.json();
-    hazards = rows.map(row => ({
-      id: row.id,
-      type: row.category,
-      place: row.place,
-      description: row.description,
-      lat: row.latitude === null ? null : Number(row.latitude),
-      lng: row.longitude === null ? null : Number(row.longitude),
-      createdAt: row.created_at,
-      status: "approved"
-    }));
+    const headers = {
+      "apikey": SUPABASE_PUBLISHABLE_KEY,
+      "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY
+    };
+    const [reportsResponse, countsResponse] = await Promise.all([
+      fetch(SUPABASE_URL + "/rest/v1/hazard_reports?select=id,category,place,description,latitude,longitude,created_at,status&status=in.(pending,approved)&order=created_at.desc", { headers }),
+      fetch(SUPABASE_URL + "/rest/v1/rpc/get_hazard_vote_counts", {
+        method: "POST", headers: {...headers, "Content-Type":"application/json"}, body: "{}"
+      })
+    ]);
+    if (!reportsResponse.ok) throw new Error("Meldungen konnten nicht geladen werden: " + reportsResponse.status);
+    if (!countsResponse.ok) throw new Error("Community-Stimmen konnten nicht geladen werden: " + countsResponse.status);
+    const rows = await reportsResponse.json();
+    const counts = await countsResponse.json();
+    const countMap = new Map(counts.map(item => [item.report_id, item]));
+    hazards = rows.map(row => {
+      const tally = countMap.get(row.id) || {};
+      return {
+        id: row.id, type: row.category, place: row.place, description: row.description,
+        lat: row.latitude === null ? null : Number(row.latitude),
+        lng: row.longitude === null ? null : Number(row.longitude),
+        createdAt: row.created_at, status: row.status,
+        confirmations: Number(tally.confirmations || 0),
+        clearances: Number(tally.clearances || 0)
+      };
+    });
     renderHazards();
   } catch(error) {
-    hazards = [];
-    renderHazards();
     console.error(error);
-    alert("Gemeinsame Gefahrenmeldungen konnten gerade nicht geladen werden. Bitte später erneut versuchen.");
+    alert("Gefahrenmeldungen oder Community-Rückmeldungen konnten nicht geladen werden. Bitte prüfe, ob das neue Supabase-Skript ausgeführt wurde.");
+  }
+}
+
+async function voteHazard(reportId, vote) {
+  try {
+    const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/cast_hazard_vote", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY
+      },
+      body: JSON.stringify({p_report_id:reportId, p_voter_key:getVoterKey(), p_vote:vote})
+    });
+    if (!response.ok) throw new Error(await response.text());
+    await loadHazards();
+    alert("Danke! Deine Rückmeldung wurde gezählt. Du kannst deine Einschätzung später ändern.");
+  } catch(error) {
+    console.error(error);
+    alert("Deine Rückmeldung konnte nicht gespeichert werden. Bitte prüfe die Supabase-Einrichtung.");
   }
 }
 
@@ -610,7 +643,7 @@ function renderHazardMarkers() {
     marker.bindPopup(
       "<strong>" + escapeHTML(item.type) + "</strong><br>" +
       escapeHTML(item.place) + "<br>" +
-      escapeHTML(item.description) + "<br><em>Von WUFFLY freigegeben</em>"
+      escapeHTML(item.description) + "<br><em>Community-Hinweis · Status: " + escapeHTML(item.status) + "</em>"
     );
     hazardMarkers.push(marker);
   });
@@ -631,13 +664,20 @@ function renderHazards() {
   const visible = hazards.filter(item => filter === "all" || item.type === filter);
   list.innerHTML = visible.length ? visible.slice().reverse().map(item => {
     const date = new Date(item.createdAt).toLocaleString("de-DE");
+    const statusLabel = item.status === "approved" ? "Community-Meldung · freigegeben" : "Neue Community-Meldung";
     return '<div class="card">' +
       '<strong>' + escapeHTML(item.type) + '</strong> ' +
-      '<span class="hazard-status">Freigegeben</span>' +
+      '<span class="hazard-status">' + statusLabel + '</span>' +
       '<p><strong>Ort:</strong> ' + escapeHTML(item.place) + '</p>' +
       '<p>' + escapeHTML(item.description) + '</p>' +
       '<p class="muted">' + escapeHTML(date) + '</p>' +
-      '</div>';
+      '<div class="notice"><strong>Community-Rückmeldungen</strong>' +
+      '<p>⚠️ Gefahr bestätigt: ' + (item.confirmations || 0) + ' · Entwarnung: ' + (item.clearances || 0) + '</p>' +
+      '<p class="muted">Rückmeldungen sind persönliche Hinweise, keine sichere Prüfung vor Ort.</p>' +
+      '<div class="actions">' +
+      '<button class="primary" onclick="voteHazard(\'' + item.id + '\',\'confirm\')">Gefahr bestätigen</button>' +
+      '<button class="secondary" onclick="voteHazard(\'' + item.id + '\',\'clear\')">Entwarnung melden</button>' +
+      '</div></div></div>';
   }).join("") : '<p class="muted">Noch keine Meldungen in dieser Kategorie.</p>';
   renderHazardMarkers();
 }
@@ -678,7 +718,7 @@ $("hazardForm").addEventListener("submit", async event => {
     selectedHazardPoint = null;
     $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
     renderHazardMarkers();
-    alert("Danke! Deine Meldung wurde zur Prüfung eingereicht. Sie erscheint erst nach Freigabe auf der gemeinsamen Karte.");
+    alert("Danke! Deine Meldung erscheint jetzt als unbestätigter Community-Hinweis auf der gemeinsamen Karte.");
   } catch(error) {
     console.error(error);
     alert("Die Meldung konnte nicht gesendet werden. Bitte Internetverbindung und Supabase-Einstellungen prüfen.");
