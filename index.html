@@ -221,10 +221,11 @@ footer {
       <input id="hazardPlace" maxlength="100" placeholder="z. B. Parkname oder Straße" required>
       <label for="hazardDescription">Beschreibung</label>
       <textarea id="hazardDescription" maxlength="500" rows="3" placeholder="Was wurde beobachtet? Bitte sachlich beschreiben." required></textarea>
-      <p class="muted">Optional: Wähle den ungefähren Ort durch Tippen auf die Karte. Teile keine privaten Wohnadressen.</p>
+      <p class="muted">Wähle den Meldeort per GPS oder tippe auf die Karte. Der Marker lässt sich danach verschieben. Teile keine privaten Wohnadressen.</p>
       <div class="actions">
-        <button class="primary" type="submit">Warnung speichern</button>
+        <button class="secondary" type="button" id="useCurrentHazardLocation">📍 Aktuellen Standort verwenden</button>
         <button class="secondary" type="button" id="clearHazardLocation">Kartenpunkt entfernen</button>
+        <button class="primary" type="submit">Warnung speichern</button>
       </div>
     </form>
   </div>
@@ -294,6 +295,8 @@ let hazards = [];
 let hazardMap = null;
 let hazardMarkers = [];
 let selectedHazardPoint = null;
+let selectedHazardLocationSource = null;
+let selectedHazardAccuracy = null;
 
 const exampleDogs = [
   {
@@ -620,14 +623,26 @@ function initHazardMap() {
   }).addTo(hazardMap);
 
   hazardMap.on("click", event => {
-    selectedHazardPoint = {
-      lat: Number(event.latlng.lat.toFixed(5)),
-      lng: Number(event.latlng.lng.toFixed(5))
-    };
-    $("mapSelection").textContent = "Kartenpunkt ausgewählt (ungefähr): " +
-      selectedHazardPoint.lat + ", " + selectedHazardPoint.lng;
-    renderHazardMarkers();
+    setSelectedHazardPoint(event.latlng.lat, event.latlng.lng, "manual", null);
   });
+  renderHazardMarkers();
+}
+
+function setSelectedHazardPoint(lat, lng, source, accuracy) {
+  selectedHazardPoint = {
+    lat: Number(Number(lat).toFixed(5)),
+    lng: Number(Number(lng).toFixed(5))
+  };
+  selectedHazardLocationSource = source;
+  selectedHazardAccuracy = accuracy;
+  const sourceLabel = source === "gps"
+    ? "GPS-Standort"
+    : "Manuell gesetzter Kartenpunkt";
+  const accuracyLabel = source === "gps" && Number.isFinite(accuracy)
+    ? " · GPS-Genauigkeit ungefähr ±" + Math.round(accuracy) + " m"
+    : "";
+  $("mapSelection").textContent = sourceLabel + accuracyLabel + ": " +
+    selectedHazardPoint.lat + ", " + selectedHazardPoint.lng;
   renderHazardMarkers();
 }
 
@@ -649,10 +664,15 @@ function renderHazardMarkers() {
   });
 
   if(selectedHazardPoint) {
-    const selected = L.circleMarker([selectedHazardPoint.lat,selectedHazardPoint.lng], {
-      radius:8,color:"#233D32",fillColor:"#D99A65",fillOpacity:0.9
+    const selected = L.marker([selectedHazardPoint.lat,selectedHazardPoint.lng], {
+      draggable: true,
+      autoPan: true
     }).addTo(hazardMap);
-    selected.bindPopup("Ausgewählter ungefährer Meldeort");
+    selected.bindPopup("Ausgewählter Meldeort · Marker zum Verschieben ziehen");
+    selected.on("dragend", event => {
+      const point = event.target.getLatLng();
+      setSelectedHazardPoint(point.lat, point.lng, "manual", null);
+    });
     hazardMarkers.push(selected);
   }
 }
@@ -688,8 +708,8 @@ $("hazardForm").addEventListener("submit", async event => {
     category: $("hazardType").value,
     place: $("hazardPlace").value.trim(),
     description: $("hazardDescription").value.trim(),
-    latitude: selectedHazardPoint ? Number(selectedHazardPoint.lat.toFixed(2)) : null,
-    longitude: selectedHazardPoint ? Number(selectedHazardPoint.lng.toFixed(2)) : null,
+    latitude: selectedHazardPoint ? Number(selectedHazardPoint.lat.toFixed(5)) : null,
+    longitude: selectedHazardPoint ? Number(selectedHazardPoint.lng.toFixed(5)) : null,
     status: "pending"
   };
   if(report.place.length < 2 || report.description.length < 5) {
@@ -716,6 +736,8 @@ $("hazardForm").addEventListener("submit", async event => {
     }
     $("hazardForm").reset();
     selectedHazardPoint = null;
+    selectedHazardLocationSource = null;
+    selectedHazardAccuracy = null;
     $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
     renderHazardMarkers();
     alert("Danke! Deine Meldung erscheint jetzt als unbestätigter Community-Hinweis auf der gemeinsamen Karte.");
@@ -729,8 +751,47 @@ $("hazardForm").addEventListener("submit", async event => {
 });
 
 $("hazardFilter").addEventListener("change", renderHazards);
+$("useCurrentHazardLocation").addEventListener("click", () => {
+  if(!navigator.geolocation) {
+    alert("Dein Browser unterstützt keine Standortbestimmung. Du kannst den Punkt direkt auf der Karte setzen.");
+    return;
+  }
+  const button = $("useCurrentHazardLocation");
+  button.disabled = true;
+  button.textContent = "Standort wird ermittelt …";
+  navigator.geolocation.getCurrentPosition(position => {
+    setSelectedHazardPoint(
+      position.coords.latitude,
+      position.coords.longitude,
+      "gps",
+      position.coords.accuracy
+    );
+    hazardMap.setView(
+      [position.coords.latitude, position.coords.longitude],
+      Math.max(hazardMap.getZoom(), 16)
+    );
+    button.disabled = false;
+    button.textContent = "📍 Aktuellen Standort verwenden";
+  }, error => {
+    const messages = {
+      1: "Standortfreigabe wurde nicht erteilt.",
+      2: "Dein Standort konnte gerade nicht bestimmt werden.",
+      3: "Die Standortbestimmung hat zu lange gedauert."
+    };
+    alert((messages[error.code] || "Standortbestimmung fehlgeschlagen.") +
+      " Du kannst den Punkt stattdessen direkt auf der Karte setzen.");
+    button.disabled = false;
+    button.textContent = "📍 Aktuellen Standort verwenden";
+  }, {
+    enableHighAccuracy: true,
+    timeout: 15000,
+    maximumAge: 0
+  });
+});
 $("clearHazardLocation").addEventListener("click", () => {
   selectedHazardPoint = null;
+  selectedHazardLocationSource = null;
+  selectedHazardAccuracy = null;
   $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
   renderHazardMarkers();
 });
