@@ -193,21 +193,6 @@ footer {
     <p>Teile Hinweise zu möglichen Gefahren für Hunde in deiner Umgebung. Neue Meldungen sind zunächst ungeprüft.</p>
   </div>
   <div class="card">
-    <h2>Warnungen auf der Karte</h2>
-    <p class="muted">Tippe auf die Karte, um den ungefähren Ort einer Meldung auszuwählen. Du kannst auch ohne genaue Koordinaten einen Ortsnamen eintragen.</p>
-    <div id="hazardMap" role="application" aria-label="Karte mit Gefahrenmeldungen" style="height:360px;border-radius:14px;overflow:hidden;background:#e8efe7"></div>
-    <p id="mapSelection" class="muted" aria-live="polite">Noch kein Kartenpunkt ausgewählt.</p>
-    <label for="hazardFilter">Gefahrenart anzeigen</label>
-    <select id="hazardFilter">
-      <option value="all">Alle Gefahren</option>
-      <option value="Giftköder">Möglicher Giftköder</option>
-      <option value="Scharfe Gegenstände">Glasscherben / scharfe Gegenstände</option>
-      <option value="Baustelle / Sperrung">Baustelle / Sperrung</option>
-      <option value="Sonstige Gefahr">Sonstige Gefahr</option>
-    </select>
-    <div id="hazardList"></div>
-  </div>
-  <div class="card">
     <h2>Gefahr melden</h2>
     <form id="hazardForm">
       <label for="hazardType">Art der Gefahr</label>
@@ -229,6 +214,21 @@ footer {
         <button class="primary" type="submit">Warnung speichern</button>
       </div>
     </form>
+  </div>
+  <div class="card">
+    <h2>Warnungen auf der Karte</h2>
+    <p class="muted">Tippe auf die Karte, um den ungefähren Ort einer Meldung auszuwählen. Du kannst auch ohne genaue Koordinaten einen Ortsnamen eintragen.</p>
+    <div id="hazardMap" role="application" aria-label="Karte mit Gefahrenmeldungen" style="height:360px;border-radius:14px;overflow:hidden;background:#e8efe7"></div>
+    <p id="mapSelection" class="muted" aria-live="polite">Noch kein Kartenpunkt ausgewählt.</p>
+    <label for="hazardFilter">Gefahrenart anzeigen</label>
+    <select id="hazardFilter">
+      <option value="all">Alle Gefahren</option>
+      <option value="Giftköder">Möglicher Giftköder</option>
+      <option value="Scharfe Gegenstände">Glasscherben / scharfe Gegenstände</option>
+      <option value="Baustelle / Sperrung">Baustelle / Sperrung</option>
+      <option value="Sonstige Gefahr">Sonstige Gefahr</option>
+    </select>
+    <div id="hazardList"></div>
   </div>
   <div class="notice"><strong>Wichtiger Sicherheitshinweis:</strong> Nichts Verdächtiges berühren oder untersuchen. Halte Hunde fern und informiere bei akuter Gefahr die zuständigen örtlichen Stellen. Bei möglicher Aufnahme eines Giftstoffs sofort tierärztliche Hilfe holen. WUFFLY-Meldungen sind keine behördliche Bestätigung.</div>
 </section>
