@@ -793,9 +793,13 @@ async function savePendingHazardLocation() {
     if (!response.ok) throw new Error(await response.text());
     if (await response.json() !== true) throw new Error('Meldung nicht berechtigt oder nicht mehr offen.');
     window.pendingHazardLocationUpdateId = null;
+    selectedHazardPoint = null;
+    selectedHazardLocationSource = null;
+    selectedHazardAccuracy = null;
     $('saveHazardLocationUpdate').hidden = true;
+    $('mapSelection').textContent = 'Standort gespeichert. Der feste Kartenmarker zeigt jetzt den gespeicherten Meldeort.';
     await loadHazards();
-    alert('Standort ergänzt. Die Meldung sollte jetzt auch als Kartenmarker erscheinen.');
+    alert('Standort ergänzt. Der gespeicherte Standort wird jetzt als fester Kartenmarker angezeigt.');
   } catch(error) {
     console.error(error);
     alert('Standort konnte nicht gespeichert werden. Bitte zuerst supabase/update_hazard_location.sql in Supabase ausführen.');
