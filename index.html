@@ -154,7 +154,9 @@ label { font-weight:bold; color:var(--green); }
 .hazard-modal-head h2 { margin:4px 0 14px; }
 .hazard-modal-close { border:0; border-radius:50%; width:38px; height:38px; font-size:22px; background:var(--sage); color:var(--green); cursor:pointer; }
 .hazard-save-location { width:100%; margin-top:14px; padding:15px; font-size:17px; }
-.hazard-status { display:inline-block;padding:5px 9px;border-radius:20px;background:#fff0d9;color:#80501f;font-size:12px;font-weight:bold; }
+.hazard-status { display:inline-block;padding:5px 9px;border-radius:20px;font-size:12px;font-weight:bold; }
+.hazard-status--unconfirmed { background:#fff0d9;color:#80501f; }
+.hazard-status--confirmed { background:#e2f4e8;color:#23633a; }
 #hazardForm select {
   width:100%;padding:12px;margin:7px 0 15px;border:1px solid #d5ddd5;border-radius:10px;font:inherit;background:white;
 }
@@ -901,7 +903,7 @@ function renderHazards() {
     const isOwnReport = getOwnedHazardIds().includes(item.id);
     return '<div class="card">' +
       '<strong>' + escapeHTML(item.type) + '</strong> ' +
-      '<span class="hazard-status">' + statusLabel + '</span>' +
+      '<span class="hazard-status ' + (isCommunityConfirmed ? 'hazard-status--confirmed' : 'hazard-status--unconfirmed') + '">' + statusLabel + '</span>' +
       '<p><strong>Ort:</strong> ' + escapeHTML(item.place) + '</p>' +
       '<p>' + escapeHTML(item.description) + '</p>' +
       (item.photoPath ? '<img src="' + escapeHTML(getHazardPhotoUrl(item.photoPath)) + '" alt="Foto zur Gefahrenmeldung" style="display:block;width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin:10px 0">' : '') +
