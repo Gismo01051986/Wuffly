@@ -277,8 +277,8 @@ footer {
     <p class="muted">Der Standort ist optional. Du kannst den roten Marker setzen oder GPS verwenden – oder die Meldung zunächst ohne Kartenpunkt speichern und den Standort später ergänzen.</p>
     <div id="hazardMap" role="application" aria-label="Karte mit Gefahrenmeldungen" style="height:360px;border-radius:14px;overflow:hidden;background:#e8efe7"></div>
     <div class="actions muted" aria-label="Legende der Kartenmarker">
-      <span><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:#d99a2b;margin-right:5px"></span>Unbestätigt</span>
-      <span><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:#2f9954;margin-right:5px"></span>Community-bestätigt</span>
+      <span><span aria-hidden="true" style="color:#d99a2b;font-size:20px;margin-right:5px">🐾</span>Unbestätigt</span>
+      <span><span aria-hidden="true" style="color:#2f9954;font-size:20px;margin-right:5px">🐾</span>Community-bestätigt</span>
     </div>
     <p id="mapSelection" class="muted" aria-live="polite">Noch kein Kartenpunkt ausgewählt.</p>
     <div class="actions">
@@ -880,12 +880,14 @@ function renderHazardMarkers() {
   hazards.filter(item => filter === "all" || item.type === filter).forEach(item => {
     if(typeof item.lat !== "number" || typeof item.lng !== "number") return;
     const isCommunityConfirmed = Number(item.confirmations || 0) > 0;
+    const pawColor = isCommunityConfirmed ? "#2f9954" : "#d99a2b";
+    const pawSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="42" height="42" aria-hidden="true"><g fill="' + pawColor + '" stroke="#fff" stroke-width="3" stroke-linejoin="round"><ellipse cx="11" cy="13" rx="5.5" ry="7"/><ellipse cx="23" cy="8" rx="5.5" ry="7"/><ellipse cx="35" cy="13" rx="5.5" ry="7"/><ellipse cx="41" cy="24" rx="4.5" ry="6"/><path d="M24 19c-7 0-17 11-16 19 .7 5 6 6 11 4 3-1 7-1 10 0 5 2 10 1 11-4 1-8-9-19-16-19z"/></g></svg>';
     const marker = L.marker([item.lat,item.lng], {
       icon: L.divIcon({
-        className: "wuffly-hazard-marker " + (isCommunityConfirmed ? "wuffly-hazard-marker--confirmed" : "wuffly-hazard-marker--unconfirmed"),
-        html: "<span></span>",
-        iconSize: [24, 24],
-        iconAnchor: [12, 12]
+        className: "wuffly-hazard-marker",
+        html: pawSvg,
+        iconSize: [42, 42],
+        iconAnchor: [21, 21]
       })
     }).addTo(hazardMap);
     marker.bindPopup(
