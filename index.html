@@ -932,6 +932,8 @@ $("hazardForm").addEventListener("submit", async event => {
           alert("Die Warnung wurde gespeichert, aber das Foto konnte nicht hochgeladen werden. Bitte prüfe, ob supabase/hazard_photo_storage.sql ausgeführt wurde.");
         }
       }
+      // Neue Meldung direkt erneut laden, damit ihr gespeicherter Kartenpunkt als Marker erscheint.
+      await loadHazards();
     }
     $("hazardForm").reset();
     selectedHazardPhotoBlob = null;
