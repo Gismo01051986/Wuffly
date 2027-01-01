@@ -150,7 +150,7 @@ label { font-weight:bold; color:var(--green); }
 #hazardForm select {
   width:100%;padding:12px;margin:7px 0 15px;border:1px solid #d5ddd5;border-radius:10px;font:inherit;background:white;
 }
-#photoPreview {
+#photoPreview, #hazardPhotoPreview {
   display:none;
   width:100%;
   max-height:220px;
@@ -231,6 +231,10 @@ footer {
       <input id="hazardPlace" maxlength="100" placeholder="z. B. Parkname oder Straße" required>
       <label for="hazardDescription">Beschreibung</label>
       <textarea id="hazardDescription" maxlength="500" rows="3" placeholder="Was wurde beobachtet? Bitte sachlich beschreiben." required></textarea>
+      <label for="hazardPhoto">Foto (optional)</label>
+      <input id="hazardPhoto" type="file" accept="image/*">
+      <img id="hazardPhotoPreview" alt="Vorschau des Gefahrenfotos">
+      <p class="muted">Das Foto wird automatisch verkleinert (maximal ca. 300 KB) und ist für alle Besucher der Gefahrenkarte sichtbar. Bitte keine Personen oder privaten Wohnadressen fotografieren.</p>
       <p class="muted">Wähle den Meldeort per GPS oder tippe auf die Karte. Der Marker lässt sich danach verschieben. Teile keine privaten Wohnadressen.</p>
       <div class="actions">
         <button class="secondary" type="button" id="useCurrentHazardLocation">📍 Aktuellen Standort verwenden</button>
@@ -323,6 +327,8 @@ let hazardMarkers = [];
 let selectedHazardPoint = null;
 let selectedHazardLocationSource = null;
 let selectedHazardAccuracy = null;
+let selectedHazardPhotoBlob = null;
+let selectedHazardPhotoPreviewUrl = null;
 
 const exampleDogs = [
   {
@@ -575,6 +581,106 @@ function getVoterKey() {
   return key;
 }
 
+function compressHazardPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        let scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        const makeBlob = quality => new Promise(done => canvas.toBlob(done, "image/jpeg", quality));
+        (async () => {
+          for (let attempt = 0; attempt < 5; attempt++) {
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const blob = await makeBlob(0.72 - attempt * 0.1);
+            if (!blob) throw new Error("Bild konnte nicht komprimiert werden.");
+            if (blob.size <= 300 * 1024) return resolve(blob);
+            scale *= 0.78;
+          }
+          reject(new Error("Foto lässt sich nicht klein genug komprimieren."));
+        })().catch(reject);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+$("hazardPhoto").addEventListener("change", async event => {
+  const file = event.target.files && event.target.files[0];
+  selectedHazardPhotoBlob = null;
+  if (selectedHazardPhotoPreviewUrl) URL.revokeObjectURL(selectedHazardPhotoPreviewUrl);
+  selectedHazardPhotoPreviewUrl = null;
+  $("hazardPhotoPreview").style.display = "none";
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    alert("Bitte wähle eine Bilddatei aus.");
+    event.target.value = "";
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    alert("Das ausgewählte Bild ist zu groß. Bitte wähle ein Bild unter 10 MB.");
+    event.target.value = "";
+    return;
+  }
+  try {
+    selectedHazardPhotoBlob = await compressHazardPhoto(file);
+    selectedHazardPhotoPreviewUrl = URL.createObjectURL(selectedHazardPhotoBlob);
+    $("hazardPhotoPreview").src = selectedHazardPhotoPreviewUrl;
+    $("hazardPhotoPreview").style.display = "block";
+  } catch (error) {
+    console.error(error);
+    selectedHazardPhotoBlob = null;
+    event.target.value = "";
+    alert("Das Foto konnte nicht vorbereitet werden. Bitte versuche ein anderes Bild.");
+  }
+});
+
+function getHazardPhotoUrl(path) {
+  if (!path) return "";
+  return SUPABASE_URL + "/storage/v1/object/public/wuffly-hazard-photos/" + encodeURIComponent(path);
+}
+
+async function uploadHazardPhoto(reportId) {
+  if (!selectedHazardPhotoBlob) return null;
+  const path = reportId + ".jpg";
+  const uploadResponse = await fetch(SUPABASE_URL + "/storage/v1/object/wuffly-hazard-photos/" + path, {
+    method: "POST",
+    headers: {
+      "apikey": SUPABASE_PUBLISHABLE_KEY,
+      "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY,
+      "Content-Type": "image/jpeg",
+      "x-upsert": "false"
+    },
+    body: selectedHazardPhotoBlob
+  });
+  if (!uploadResponse.ok) throw new Error("Foto-Upload fehlgeschlagen: " + await uploadResponse.text());
+  const linkResponse = await fetch(SUPABASE_URL + "/rest/v1/rpc/update_hazard_photo", {
+    method: "POST",
+    headers: {
+      "apikey": SUPABASE_PUBLISHABLE_KEY,
+      "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      p_report_id: reportId,
+      p_owner_key: getHazardOwnerKey(),
+      p_photo_path: path
+    })
+  });
+  if (!linkResponse.ok || await linkResponse.json() !== true) {
+    throw new Error("Foto wurde hochgeladen, konnte aber nicht mit der Meldung verknüpft werden.");
+  }
+  return path;
+}
+
 async function loadHazards() {
   try {
     const headers = {
@@ -582,7 +688,7 @@ async function loadHazards() {
       "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY
     };
     const [reportsResponse, countsResponse] = await Promise.all([
-      fetch(SUPABASE_URL + "/rest/v1/hazard_reports?select=id,category,place,description,latitude,longitude,created_at,status&status=in.(pending,approved)&order=created_at.desc", { headers }),
+      fetch(SUPABASE_URL + "/rest/v1/hazard_reports?select=id,category,place,description,latitude,longitude,created_at,status,photo_path&status=in.(pending,approved)&order=created_at.desc", { headers }),
       fetch(SUPABASE_URL + "/rest/v1/rpc/get_hazard_vote_counts", {
         method: "POST", headers: {...headers, "Content-Type":"application/json"}, body: "{}"
       })
@@ -598,7 +704,7 @@ async function loadHazards() {
         id: row.id, type: row.category, place: row.place, description: row.description,
         lat: row.latitude === null ? null : Number(row.latitude),
         lng: row.longitude === null ? null : Number(row.longitude),
-        createdAt: row.created_at, status: row.status,
+        createdAt: row.created_at, status: row.status, photoPath: row.photo_path,
         confirmations: Number(tally.confirmations || 0),
         clearances: Number(tally.clearances || 0)
       };
@@ -764,6 +870,7 @@ function renderHazards() {
       '<span class="hazard-status">' + statusLabel + '</span>' +
       '<p><strong>Ort:</strong> ' + escapeHTML(item.place) + '</p>' +
       '<p>' + escapeHTML(item.description) + '</p>' +
+      (item.photoPath ? '<img src="' + escapeHTML(getHazardPhotoUrl(item.photoPath)) + '" alt="Foto zur Gefahrenmeldung" style="display:block;width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin:10px 0">' : '') +
       '<p class="muted">' + escapeHTML(date) + '</p>' +
       ((!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) && getOwnedHazardIds().includes(item.id)
         ? '<div class="notice"><strong>Noch kein genauer Standort</strong><p>Du kannst den Meldeort auf der Karte nachtragen.</p><button class="secondary" data-report-id="' + escapeHTML(item.id) + '" onclick="startHazardLocationUpdate(this.dataset.reportId)">📍 Standort ergänzen</button></div>'
@@ -817,8 +924,21 @@ $("hazardForm").addEventListener("submit", async event => {
       const ids = getOwnedHazardIds();
       ids.push(createdRows[0].id);
       localStorage.setItem("wuffly_owned_hazard_ids_v1", JSON.stringify([...new Set(ids)]));
+      if (selectedHazardPhotoBlob) {
+        try {
+          await uploadHazardPhoto(createdRows[0].id);
+        } catch (photoError) {
+          console.error(photoError);
+          alert("Die Warnung wurde gespeichert, aber das Foto konnte nicht hochgeladen werden. Bitte prüfe, ob supabase/hazard_photo_storage.sql ausgeführt wurde.");
+        }
+      }
     }
     $("hazardForm").reset();
+    selectedHazardPhotoBlob = null;
+    if (selectedHazardPhotoPreviewUrl) URL.revokeObjectURL(selectedHazardPhotoPreviewUrl);
+    selectedHazardPhotoPreviewUrl = null;
+    $("hazardPhotoPreview").removeAttribute("src");
+    $("hazardPhotoPreview").style.display = "none";
     selectedHazardPoint = null;
     selectedHazardLocationSource = null;
     selectedHazardAccuracy = null;
