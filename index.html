@@ -339,6 +339,7 @@ const HAZARD_STORAGE_KEY = "wuffly_hazards_v1";
 const SUPABASE_URL = "https://tkamqwqgikqggugbsfgl.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_dAvZkOoMjn6q4Hk02ISiSA_zEbvhobK";
 let hazards = [];
+let hazardLoadSequence = 0;
 let hazardMap = null;
 let hazardMarkers = [];
 let selectedHazardPoint = null;
@@ -700,6 +701,7 @@ async function uploadHazardPhoto(reportId) {
 }
 
 async function loadHazards() {
+  const loadSequence = ++hazardLoadSequence;
   try {
     const headers = {
       "apikey": SUPABASE_PUBLISHABLE_KEY,
@@ -715,6 +717,7 @@ async function loadHazards() {
     if (!countsResponse.ok) throw new Error("Community-Stimmen konnten nicht geladen werden: " + countsResponse.status);
     const rows = await reportsResponse.json();
     const counts = await countsResponse.json();
+    if (loadSequence !== hazardLoadSequence) return;
     const countMap = new Map(counts.map(item => [item.report_id, item]));
     hazards = rows.map(row => {
       const tally = countMap.get(row.id) || {};
@@ -991,8 +994,16 @@ async function confirmAndSaveHazardReport() {
       createdAt:savedRow.created_at, status:savedRow.status,
       photoPath:savedRow.photo_path || null, confirmations:0, clearances:0
     };
-    hazards = [savedItem, ...hazards.filter(item => item.id !== savedItem.id)];
-    renderHazards();
+    // Lade den bestätigten Datenbankstand. Ältere, noch laufende Ladevorgänge
+    // werden durch hazardLoadSequence verworfen und können den Marker nicht zurücksetzen.
+    await loadHazards();
+    const savedLat = Number(savedRow.latitude);
+    const savedLng = Number(savedRow.longitude);
+    if (!Number.isFinite(savedLat) || !Number.isFinite(savedLng)) {
+      alert('Die Meldung wurde gespeichert, aber Supabase hat keine gültigen Koordinaten zurückgegeben. Bitte prüfe die Standort-Spalten.');
+    } else if (hazardMap) {
+      hazardMap.setView([savedLat, savedLng], Math.max(hazardMap.getZoom(), 16));
+    }
     pendingHazardReport = null;
     $("hazardForm").reset();
     selectedHazardPhotoBlob = null;
@@ -1006,7 +1017,6 @@ async function confirmAndSaveHazardReport() {
     $("mapSelection").textContent = "Meldung gespeichert. Du kannst eine weitere Gefahr melden.";
     $("confirmHazardLocation").hidden = true;
     renderHazardMarkers();
-    loadHazards();
     alert("Danke! Deine Gefahrenmeldung wurde mit dem ausgewählten Kartenstandort gespeichert.");
   } catch(error) {
     console.error(error);
