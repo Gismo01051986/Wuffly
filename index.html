@@ -863,7 +863,7 @@ function renderHazardMarkers() {
     marker.bindPopup(
       "<strong>" + escapeHTML(item.type) + "</strong><br>" +
       escapeHTML(item.place) + "<br>" +
-      escapeHTML(item.description) + "<br><em>Community-Hinweis · Status: " + escapeHTML(item.status) + "</em>"
+      escapeHTML(item.description) + "<br><em>" + (Number(item.confirmations || 0) > 0 ? "Von der Community bestätigt" : "Unbestätigt") + " · Bestätigungen: " + (item.confirmations || 0) + " · Entwarnungen: " + (item.clearances || 0) + "</em>"
     );
     hazardMarkers.push(marker);
   });
@@ -896,7 +896,9 @@ function renderHazards() {
   const visible = hazards.filter(item => filter === "all" || item.type === filter);
   list.innerHTML = visible.length ? visible.slice().reverse().map(item => {
     const date = new Date(item.createdAt).toLocaleString("de-DE");
-    const statusLabel = item.status === "approved" ? "Community-Meldung · freigegeben" : "Neue Community-Meldung";
+    const isCommunityConfirmed = Number(item.confirmations || 0) > 0;
+    const statusLabel = isCommunityConfirmed ? "Von der Community bestätigt" : "Unbestätigt";
+    const isOwnReport = getOwnedHazardIds().includes(item.id);
     return '<div class="card">' +
       '<strong>' + escapeHTML(item.type) + '</strong> ' +
       '<span class="hazard-status">' + statusLabel + '</span>' +
@@ -910,10 +912,12 @@ function renderHazards() {
       '<div class="notice"><strong>Community-Rückmeldungen</strong>' +
       '<p>⚠️ Gefahr bestätigt: ' + (item.confirmations || 0) + ' · Entwarnung: ' + (item.clearances || 0) + '</p>' +
       '<p class="muted">Rückmeldungen sind persönliche Hinweise, keine sichere Prüfung vor Ort.</p>' +
-      '<div class="actions">' +
-      '<button class="primary" onclick="voteHazard(\'' + item.id + '\',\'confirm\')">Gefahr bestätigen</button>' +
-      '<button class="secondary" onclick="voteHazard(\'' + item.id + '\',\'clear\')">Entwarnung melden</button>' +
-      '</div></div></div>';
+      (isOwnReport
+        ? '<p class="muted">Du hast diese Meldung auf diesem Gerät erstellt und kannst sie hier nicht selbst bewerten.</p>'
+        : '<div class="actions">' +
+          '<button class="primary" onclick="voteHazard(\'' + item.id + '\',\'confirm\')">Gefahr bestätigen</button>' +
+          '<button class="secondary" onclick="voteHazard(\'' + item.id + '\',\'clear\')">Entwarnung melden</button>' +
+          '</div>') + '</div></div>';
   }).join("") : '<p class="muted">Noch keine Meldungen in dieser Kategorie.</p>';
   renderHazardMarkers();
 }
