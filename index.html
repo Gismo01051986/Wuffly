@@ -932,8 +932,27 @@ $("hazardForm").addEventListener("submit", async event => {
           alert("Die Warnung wurde gespeichert, aber das Foto konnte nicht hochgeladen werden. Bitte prüfe, ob supabase/hazard_photo_storage.sql ausgeführt wurde.");
         }
       }
-      // Neue Meldung direkt erneut laden, damit ihr gespeicherter Kartenpunkt als Marker erscheint.
-      await loadHazards();
+      // Die von Supabase zurückgegebene Meldung sofort übernehmen.
+      // So bleibt der gespeicherte Kartenpunkt sichtbar, auch wenn das separate
+      // Laden der Community-Stimmen gerade fehlschlägt.
+      const savedRow = createdRows[0];
+      const savedItem = {
+        id: savedRow.id,
+        type: savedRow.category,
+        place: savedRow.place,
+        description: savedRow.description,
+        lat: savedRow.latitude === null ? null : Number(savedRow.latitude),
+        lng: savedRow.longitude === null ? null : Number(savedRow.longitude),
+        createdAt: savedRow.created_at,
+        status: savedRow.status,
+        photoPath: savedRow.photo_path || null,
+        confirmations: 0,
+        clearances: 0
+      };
+      hazards = [savedItem, ...hazards.filter(item => item.id !== savedItem.id)];
+      renderHazards();
+      // Danach aktualisieren wir die vollständigen Community-Zähler im Hintergrund.
+      loadHazards();
     }
     $("hazardForm").reset();
     selectedHazardPhotoBlob = null;
