@@ -258,7 +258,7 @@ footer {
   </div>
   <div class="card">
     <h2>Standort der Gefahr festlegen</h2>
-    <p class="muted">Tippe auf die Karte, um den roten Marker zu setzen. Du kannst ihn anschließend ziehen oder deinen Standort per GPS wählen.</p>
+    <p class="muted">Der Standort ist optional. Du kannst den roten Marker setzen oder GPS verwenden – oder die Meldung zunächst ohne Kartenpunkt speichern und den Standort später ergänzen.</p>
     <div id="hazardMap" role="application" aria-label="Karte mit Gefahrenmeldungen" style="height:360px;border-radius:14px;overflow:hidden;background:#e8efe7"></div>
     <p id="mapSelection" class="muted" aria-live="polite">Noch kein Kartenpunkt ausgewählt.</p>
     <div class="actions">
@@ -837,6 +837,10 @@ function setSelectedHazardPoint(lat, lng, source, accuracy) {
     : "";
   $("mapSelection").textContent = sourceLabel + accuracyLabel + ": " +
     selectedHazardPoint.lat + ", " + selectedHazardPoint.lng;
+  if (pendingHazardReport) {
+    $("confirmHazardLocation").hidden = false;
+    $("confirmHazardLocation").textContent = "Standort bestätigen und Meldung speichern";
+  }
   renderHazardMarkers();
 }
 
@@ -932,12 +936,13 @@ $("hazardForm").addEventListener("submit", event => {
   };
   closeHazardModal();
   $("confirmHazardLocation").hidden = false;
+  $("confirmHazardLocation").textContent = selectedHazardPoint ? "Standort bestätigen und Meldung speichern" : "Meldung ohne Standort speichern";
   initHazardMap();
   setTimeout(() => {
     hazardMap.invalidateSize();
     $("hazardMap").scrollIntoView({behavior:"smooth",block:"center"});
   }, 150);
-  $("mapSelection").textContent = "Setze jetzt den roten Marker auf den Ort der Gefahr.";
+  $("mapSelection").textContent = "Optional: Setze den roten Marker auf den Ort der Gefahr. Du kannst die Meldung auch ohne Standort speichern.";
 });
 
 async function confirmAndSaveHazardReport() {
@@ -945,18 +950,13 @@ async function confirmAndSaveHazardReport() {
     alert("Bitte zuerst über „Gefahr melden“ eine Meldung ausfüllen.");
     return;
   }
-  if (!selectedHazardPoint) {
-    alert("Bitte zuerst den roten Marker auf der Karte setzen oder GPS verwenden.");
-    $("hazardMap").scrollIntoView({behavior:"smooth",block:"center"});
-    return;
-  }
   const button = $("confirmHazardLocation");
   button.disabled = true;
   button.textContent = "Meldung wird gespeichert …";
   const report = {
     ...pendingHazardReport,
-    latitude: Number(selectedHazardPoint.lat.toFixed(5)),
-    longitude: Number(selectedHazardPoint.lng.toFixed(5)),
+    latitude: selectedHazardPoint ? Number(selectedHazardPoint.lat.toFixed(5)) : null,
+    longitude: selectedHazardPoint ? Number(selectedHazardPoint.lng.toFixed(5)) : null,
     status: "pending",
     owner_key: getHazardOwnerKey()
   };
@@ -997,11 +997,9 @@ async function confirmAndSaveHazardReport() {
     // Lade den bestätigten Datenbankstand. Ältere, noch laufende Ladevorgänge
     // werden durch hazardLoadSequence verworfen und können den Marker nicht zurücksetzen.
     await loadHazards();
-    const savedLat = Number(savedRow.latitude);
-    const savedLng = Number(savedRow.longitude);
-    if (!Number.isFinite(savedLat) || !Number.isFinite(savedLng)) {
-      alert('Die Meldung wurde gespeichert, aber Supabase hat keine gültigen Koordinaten zurückgegeben. Bitte prüfe die Standort-Spalten.');
-    } else if (hazardMap) {
+    const savedLat = savedRow.latitude === null ? null : Number(savedRow.latitude);
+    const savedLng = savedRow.longitude === null ? null : Number(savedRow.longitude);
+    if (Number.isFinite(savedLat) && Number.isFinite(savedLng) && hazardMap) {
       hazardMap.setView([savedLat, savedLng], Math.max(hazardMap.getZoom(), 16));
     }
     pendingHazardReport = null;
@@ -1017,7 +1015,9 @@ async function confirmAndSaveHazardReport() {
     $("mapSelection").textContent = "Meldung gespeichert. Du kannst eine weitere Gefahr melden.";
     $("confirmHazardLocation").hidden = true;
     renderHazardMarkers();
-    alert("Danke! Deine Gefahrenmeldung wurde mit dem ausgewählten Kartenstandort gespeichert.");
+    alert(selectedHazardPoint
+      ? "Danke! Deine Gefahrenmeldung wurde mit dem ausgewählten Kartenstandort gespeichert."
+      : "Danke! Deine Gefahrenmeldung wurde ohne Standort gespeichert. Du kannst den Standort später über „Standort ergänzen“ nachtragen.");
   } catch(error) {
     console.error(error);
     alert("Die Meldung konnte nicht gespeichert werden. Bitte prüfe die Internetverbindung und Supabase-Einstellungen.");
@@ -1071,7 +1071,8 @@ $("clearHazardLocation").addEventListener("click", () => {
   selectedHazardLocationSource = null;
   selectedHazardAccuracy = null;
   $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
-  $("confirmHazardLocation").hidden = true;
+  $("confirmHazardLocation").hidden = !pendingHazardReport;
+  if (pendingHazardReport) $("confirmHazardLocation").textContent = "Meldung ohne Standort speichern";
   renderHazardMarkers();
 });
 
