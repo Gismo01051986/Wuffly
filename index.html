@@ -146,6 +146,14 @@ label { font-weight:bold; color:var(--green); }
 }
 
 #hazardList .card { border:1px solid #e8eee8; }
+.hazard-report-trigger { width:100%; padding:18px; font-size:19px; background:#b94b3f; color:#fff; border:0; border-radius:16px; font-weight:800; cursor:pointer; box-shadow:0 4px 12px #0002; }
+.hazard-modal-backdrop { display:none; position:fixed; inset:0; z-index:10000; background:#14231dcc; padding:18px; overflow:auto; }
+.hazard-modal-backdrop.open { display:flex; align-items:center; justify-content:center; }
+.hazard-modal { width:min(100%,560px); max-height:calc(100vh - 36px); overflow:auto; background:#fff; border-radius:20px; padding:20px; box-shadow:0 12px 40px #0005; }
+.hazard-modal-head { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.hazard-modal-head h2 { margin:4px 0 14px; }
+.hazard-modal-close { border:0; border-radius:50%; width:38px; height:38px; font-size:22px; background:var(--sage); color:var(--green); cursor:pointer; }
+.hazard-save-location { width:100%; margin-top:14px; padding:15px; font-size:17px; }
 .hazard-status { display:inline-block;padding:5px 9px;border-radius:20px;background:#fff0d9;color:#80501f;font-size:12px;font-weight:bold; }
 #hazardForm select {
   width:100%;padding:12px;margin:7px 0 15px;border:1px solid #d5ddd5;border-radius:10px;font:inherit;background:white;
@@ -217,38 +225,47 @@ footer {
     <h1>Gefahrenkarte 🗺️</h1>
     <p>Teile Hinweise zu möglichen Gefahren für Hunde in deiner Umgebung. Neue Meldungen sind zunächst ungeprüft.</p>
   </div>
-  <div class="card">
-    <h2>Gefahr melden</h2>
-    <form id="hazardForm">
-      <label for="hazardType">Art der Gefahr</label>
-      <select id="hazardType" required>
-        <option value="Giftköder">Möglicher Giftköder</option>
-        <option value="Scharfe Gegenstände">Glasscherben / scharfe Gegenstände</option>
-        <option value="Baustelle / Sperrung">Baustelle / Sperrung</option>
-        <option value="Sonstige Gefahr">Sonstige Gefahr</option>
-      </select>
-      <label for="hazardPlace">Ort oder Gegend</label>
-      <input id="hazardPlace" maxlength="100" placeholder="z. B. Parkname oder Straße" required>
-      <label for="hazardDescription">Beschreibung</label>
-      <textarea id="hazardDescription" maxlength="500" rows="3" placeholder="Was wurde beobachtet? Bitte sachlich beschreiben." required></textarea>
-      <label for="hazardPhoto">Foto (optional)</label>
-      <input id="hazardPhoto" type="file" accept="image/*">
-      <img id="hazardPhotoPreview" alt="Vorschau des Gefahrenfotos">
-      <p class="muted">Das Foto wird automatisch verkleinert (maximal ca. 300 KB) und ist für alle Besucher der Gefahrenkarte sichtbar. Bitte keine Personen oder privaten Wohnadressen fotografieren.</p>
-      <p class="muted">Wähle den Meldeort per GPS oder tippe auf die Karte. Der Marker lässt sich danach verschieben. Teile keine privaten Wohnadressen.</p>
-      <div class="actions">
-        <button class="secondary" type="button" id="useCurrentHazardLocation">📍 Aktuellen Standort verwenden</button>
-        <button class="secondary" type="button" id="saveHazardLocationUpdate" hidden onclick="savePendingHazardLocation()">Standort für Meldung speichern</button>
-        <button class="secondary" type="button" id="clearHazardLocation">Kartenpunkt entfernen</button>
-        <button class="primary" type="submit">Warnung speichern</button>
+  <button class="hazard-report-trigger" type="button" id="openHazardReport">＋ Gefahr melden</button>
+  <div class="hazard-modal-backdrop" id="hazardModal" role="dialog" aria-modal="true" aria-labelledby="hazardModalTitle">
+    <div class="hazard-modal">
+      <div class="hazard-modal-head">
+        <h2 id="hazardModalTitle">🐾 Gefahr melden</h2>
+        <button type="button" class="hazard-modal-close" id="closeHazardReport" aria-label="Schließen">×</button>
       </div>
-    </form>
+      <p class="muted">Beschreibe zuerst die Gefahr. Im nächsten Schritt legst du den genauen Kartenpunkt fest.</p>
+      <form id="hazardForm">
+        <label for="hazardType">Art der Gefahr</label>
+        <select id="hazardType" required>
+          <option value="Giftköder">Möglicher Giftköder</option>
+          <option value="Scharfe Gegenstände">Glasscherben / scharfe Gegenstände</option>
+          <option value="Baustelle / Sperrung">Baustelle / Sperrung</option>
+          <option value="Sonstige Gefahr">Sonstige Gefahr</option>
+        </select>
+        <label for="hazardPlace">Ort oder Gegend</label>
+        <input id="hazardPlace" maxlength="100" placeholder="z. B. Parkname oder Straße" required>
+        <label for="hazardDescription">Beschreibung</label>
+        <textarea id="hazardDescription" maxlength="500" rows="3" placeholder="Was wurde beobachtet? Bitte sachlich beschreiben." required></textarea>
+        <label for="hazardPhoto">Foto (optional)</label>
+        <input id="hazardPhoto" type="file" accept="image/*">
+        <img id="hazardPhotoPreview" alt="Vorschau des Gefahrenfotos">
+        <p class="muted">Das Foto wird verkleinert (maximal ca. 300 KB) und ist öffentlich sichtbar. Bitte keine Personen oder privaten Wohnadressen fotografieren.</p>
+        <div class="actions">
+          <button class="primary" type="submit">Weiter zur Karte →</button>
+          <button class="secondary" type="button" id="cancelHazardReport">Abbrechen</button>
+        </div>
+      </form>
+    </div>
   </div>
   <div class="card">
-    <h2>Warnungen auf der Karte</h2>
-    <p class="muted">Tippe auf die Karte, um den ungefähren Ort einer Meldung auszuwählen. Du kannst auch ohne genaue Koordinaten einen Ortsnamen eintragen.</p>
+    <h2>Standort der Gefahr festlegen</h2>
+    <p class="muted">Tippe auf die Karte, um den roten Marker zu setzen. Du kannst ihn anschließend ziehen oder deinen Standort per GPS wählen.</p>
     <div id="hazardMap" role="application" aria-label="Karte mit Gefahrenmeldungen" style="height:360px;border-radius:14px;overflow:hidden;background:#e8efe7"></div>
     <p id="mapSelection" class="muted" aria-live="polite">Noch kein Kartenpunkt ausgewählt.</p>
+    <div class="actions">
+      <button class="secondary" type="button" id="useCurrentHazardLocation">📍 Aktuellen Standort verwenden</button>
+      <button class="secondary" type="button" id="clearHazardLocation">Kartenpunkt entfernen</button>
+    </div>
+    <button class="primary hazard-save-location" type="button" id="confirmHazardLocation" hidden>Standort bestätigen und Meldung speichern</button>
     <label for="hazardFilter">Gefahrenart anzeigen</label>
     <select id="hazardFilter">
       <option value="all">Alle Gefahren</option>
@@ -329,6 +346,7 @@ let selectedHazardLocationSource = null;
 let selectedHazardAccuracy = null;
 let selectedHazardPhotoBlob = null;
 let selectedHazardPhotoPreviewUrl = null;
+let pendingHazardReport = null;
 
 const exampleDogs = [
   {
@@ -886,74 +904,96 @@ function renderHazards() {
   renderHazardMarkers();
 }
 
-$("hazardForm").addEventListener("submit", async event => {
+function closeHazardModal() {
+  $("hazardModal").classList.remove("open");
+}
+$("openHazardReport").addEventListener("click", () => $("hazardModal").classList.add("open"));
+$("closeHazardReport").addEventListener("click", closeHazardModal);
+$("cancelHazardReport").addEventListener("click", closeHazardModal);
+$("hazardModal").addEventListener("click", event => {
+  if (event.target === $("hazardModal")) closeHazardModal();
+});
+
+$("hazardForm").addEventListener("submit", event => {
   event.preventDefault();
-  const report = {
-    category: $("hazardType").value,
-    place: $("hazardPlace").value.trim(),
-    description: $("hazardDescription").value.trim(),
-    latitude: selectedHazardPoint ? Number(selectedHazardPoint.lat.toFixed(5)) : null,
-    longitude: selectedHazardPoint ? Number(selectedHazardPoint.lng.toFixed(5)) : null,
-    status: "pending",
-    owner_key: getHazardOwnerKey()
-  };
-  if(report.place.length < 2 || report.description.length < 5) {
+  const place = $("hazardPlace").value.trim();
+  const description = $("hazardDescription").value.trim();
+  if (place.length < 2 || description.length < 5) {
     alert("Bitte Ort (mindestens 2 Zeichen) und Beschreibung (mindestens 5 Zeichen) ausfüllen.");
     return;
   }
-  const submitButton = $("hazardForm").querySelector('button[type="submit"]');
-  submitButton.disabled = true;
-  submitButton.textContent = "Wird gesendet …";
+  pendingHazardReport = {
+    category: $("hazardType").value,
+    place,
+    description
+  };
+  closeHazardModal();
+  $("confirmHazardLocation").hidden = false;
+  initHazardMap();
+  setTimeout(() => {
+    hazardMap.invalidateSize();
+    $("hazardMap").scrollIntoView({behavior:"smooth",block:"center"});
+  }, 150);
+  $("mapSelection").textContent = "Setze jetzt den roten Marker auf den Ort der Gefahr.";
+});
+
+async function confirmAndSaveHazardReport() {
+  if (!pendingHazardReport) {
+    alert("Bitte zuerst über „Gefahr melden“ eine Meldung ausfüllen.");
+    return;
+  }
+  if (!selectedHazardPoint) {
+    alert("Bitte zuerst den roten Marker auf der Karte setzen oder GPS verwenden.");
+    $("hazardMap").scrollIntoView({behavior:"smooth",block:"center"});
+    return;
+  }
+  const button = $("confirmHazardLocation");
+  button.disabled = true;
+  button.textContent = "Meldung wird gespeichert …";
+  const report = {
+    ...pendingHazardReport,
+    latitude: Number(selectedHazardPoint.lat.toFixed(5)),
+    longitude: Number(selectedHazardPoint.lng.toFixed(5)),
+    status: "pending",
+    owner_key: getHazardOwnerKey()
+  };
   try {
     const response = await fetch(SUPABASE_URL + "/rest/v1/hazard_reports", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "apikey": SUPABASE_PUBLISHABLE_KEY,
-        "Authorization": "Bearer " + SUPABASE_PUBLISHABLE_KEY,
-        "Prefer": "return=representation"
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "apikey":SUPABASE_PUBLISHABLE_KEY,
+        "Authorization":"Bearer " + SUPABASE_PUBLISHABLE_KEY,
+        "Prefer":"return=representation"
       },
-      body: JSON.stringify(report)
+      body:JSON.stringify(report)
     });
-    if (!response.ok) {
-      const details = await response.text();
-      throw new Error("Supabase-Einreichung fehlgeschlagen: " + response.status + " " + details);
-    }
-    const createdRows = await response.json();
-    if (createdRows && createdRows[0] && createdRows[0].id) {
-      const ids = getOwnedHazardIds();
-      ids.push(createdRows[0].id);
-      localStorage.setItem("wuffly_owned_hazard_ids_v1", JSON.stringify([...new Set(ids)]));
-      if (selectedHazardPhotoBlob) {
-        try {
-          await uploadHazardPhoto(createdRows[0].id);
-        } catch (photoError) {
-          console.error(photoError);
-          alert("Die Warnung wurde gespeichert, aber das Foto konnte nicht hochgeladen werden. Bitte prüfe, ob supabase/hazard_photo_storage.sql ausgeführt wurde.");
-        }
+    if (!response.ok) throw new Error("Supabase: " + response.status + " " + await response.text());
+    const rows = await response.json();
+    if (!rows || !rows[0] || !rows[0].id) throw new Error("Supabase hat keine gespeicherte Meldung zurückgegeben.");
+    const savedRow = rows[0];
+    const ids = getOwnedHazardIds();
+    ids.push(savedRow.id);
+    localStorage.setItem("wuffly_owned_hazard_ids_v1", JSON.stringify([...new Set(ids)]));
+    if (selectedHazardPhotoBlob) {
+      try {
+        await uploadHazardPhoto(savedRow.id);
+      } catch (photoError) {
+        console.error(photoError);
+        alert("Die Meldung wurde gespeichert, aber das Foto konnte nicht hochgeladen werden.");
       }
-      // Die von Supabase zurückgegebene Meldung sofort übernehmen.
-      // So bleibt der gespeicherte Kartenpunkt sichtbar, auch wenn das separate
-      // Laden der Community-Stimmen gerade fehlschlägt.
-      const savedRow = createdRows[0];
-      const savedItem = {
-        id: savedRow.id,
-        type: savedRow.category,
-        place: savedRow.place,
-        description: savedRow.description,
-        lat: savedRow.latitude === null ? null : Number(savedRow.latitude),
-        lng: savedRow.longitude === null ? null : Number(savedRow.longitude),
-        createdAt: savedRow.created_at,
-        status: savedRow.status,
-        photoPath: savedRow.photo_path || null,
-        confirmations: 0,
-        clearances: 0
-      };
-      hazards = [savedItem, ...hazards.filter(item => item.id !== savedItem.id)];
-      renderHazards();
-      // Danach aktualisieren wir die vollständigen Community-Zähler im Hintergrund.
-      loadHazards();
     }
+    const savedItem = {
+      id:savedRow.id, type:savedRow.category, place:savedRow.place,
+      description:savedRow.description,
+      lat:savedRow.latitude === null ? null : Number(savedRow.latitude),
+      lng:savedRow.longitude === null ? null : Number(savedRow.longitude),
+      createdAt:savedRow.created_at, status:savedRow.status,
+      photoPath:savedRow.photo_path || null, confirmations:0, clearances:0
+    };
+    hazards = [savedItem, ...hazards.filter(item => item.id !== savedItem.id)];
+    renderHazards();
+    pendingHazardReport = null;
     $("hazardForm").reset();
     selectedHazardPhotoBlob = null;
     if (selectedHazardPhotoPreviewUrl) URL.revokeObjectURL(selectedHazardPhotoPreviewUrl);
@@ -963,17 +1003,20 @@ $("hazardForm").addEventListener("submit", async event => {
     selectedHazardPoint = null;
     selectedHazardLocationSource = null;
     selectedHazardAccuracy = null;
-    $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
+    $("mapSelection").textContent = "Meldung gespeichert. Du kannst eine weitere Gefahr melden.";
+    $("confirmHazardLocation").hidden = true;
     renderHazardMarkers();
-    alert("Danke! Deine Meldung erscheint jetzt als unbestätigter Community-Hinweis auf der gemeinsamen Karte.");
+    loadHazards();
+    alert("Danke! Deine Gefahrenmeldung wurde mit dem ausgewählten Kartenstandort gespeichert.");
   } catch(error) {
     console.error(error);
-    alert("Die Meldung konnte nicht gesendet werden. Bitte Internetverbindung und Supabase-Einstellungen prüfen.");
+    alert("Die Meldung konnte nicht gespeichert werden. Bitte prüfe die Internetverbindung und Supabase-Einstellungen.");
   } finally {
-    submitButton.disabled = false;
-    submitButton.textContent = "Warnung speichern";
+    button.disabled = false;
+    button.textContent = "Standort bestätigen und Meldung speichern";
   }
-});
+}
+$("confirmHazardLocation").addEventListener("click", confirmAndSaveHazardReport);
 
 $("hazardFilter").addEventListener("change", renderHazards);
 $("useCurrentHazardLocation").addEventListener("click", () => {
@@ -1018,6 +1061,7 @@ $("clearHazardLocation").addEventListener("click", () => {
   selectedHazardLocationSource = null;
   selectedHazardAccuracy = null;
   $("mapSelection").textContent = "Noch kein Kartenpunkt ausgewählt.";
+  $("confirmHazardLocation").hidden = true;
   renderHazardMarkers();
 });
 
