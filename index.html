@@ -266,6 +266,7 @@ footer {
       <button class="secondary" type="button" id="clearHazardLocation">Kartenpunkt entfernen</button>
     </div>
     <button class="primary hazard-save-location" type="button" id="confirmHazardLocation" hidden>Standort bestätigen und Meldung speichern</button>
+    <button class="primary hazard-save-location" type="button" id="saveHazardLocationUpdate" hidden onclick="savePendingHazardLocation()">Ergänzten Standort speichern</button>
     <label for="hazardFilter">Gefahrenart anzeigen</label>
     <select id="hazardFilter">
       <option value="all">Alle Gefahren</option>
@@ -773,6 +774,8 @@ function startHazardLocationUpdate(reportId) {
   const item = hazards.find(h => h.id === reportId);
   if (!item || !getOwnedHazardIds().includes(reportId)) { alert('Diese Meldung kann auf diesem Gerät nicht bearbeitet werden.'); return; }
   window.pendingHazardLocationUpdateId = reportId;
+  selectedHazardPoint = null;
+  renderHazardMarkers();
   $('hazardMap').scrollIntoView({behavior:'smooth', block:'center'});
   $('mapSelection').textContent = 'Wähle den Standort auf der Karte oder nutze die GPS-Auswahl.';
   $('saveHazardLocationUpdate').hidden = false;
