@@ -613,7 +613,7 @@ $("dogForm").addEventListener("submit", async event => {
   }
   const ageText = $("age").value.trim();
   const ageNumber = ageText ? Number(ageText) : null;
-  if (ageText && (!/^\\d+$/.test(ageText) || !Number.isInteger(ageNumber) || ageNumber < 0 || ageNumber > 40)) {
+  if (ageText && (!/^\d+$/.test(ageText) || !Number.isInteger(ageNumber) || ageNumber < 0 || ageNumber > 40)) {
     alert("Bitte gib das Alter als Zahl in Jahren ein, zum Beispiel 3.");
     return;
   }
