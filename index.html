@@ -1214,7 +1214,10 @@ $("registerForm").addEventListener("submit", async event => {
     const { data, error } = await authClient.auth.signUp({
       email,
       password,
-      options: { data: { display_name: displayName } }
+      options: {
+        data: { display_name: displayName },
+        emailRedirectTo: "https://gismo01051986.github.io/Wuffly/"
+      }
     });
     if (error) throw error;
     if (data.session) {
