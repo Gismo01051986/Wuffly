@@ -174,6 +174,14 @@ label { display:block; font-weight:700; color:var(--navy); }
   border:0;border-radius:50%;width:40px;height:40px;font-size:23px;background:#eaf3e7;color:var(--navy);cursor:pointer;
 }
 .hazard-save-location { width:100%;margin-top:14px;padding:15px;font-size:17px; }
+.dog-detail-backdrop { display:none;position:fixed;inset:0;z-index:10001;background:#17251dcc;padding:18px;overflow:auto; }
+.dog-detail-backdrop.open { display:flex;align-items:center;justify-content:center; }
+.dog-detail-modal { width:min(100%,560px);max-height:calc(100vh - 36px);overflow:auto;background:#fff;border-radius:24px;padding:22px;box-shadow:0 16px 50px #0005; }
+.dog-detail-head { display:flex;justify-content:space-between;align-items:center;gap:12px; }
+.dog-detail-head h2 { margin:4px 0 14px; }
+.dog-detail-photo { width:100%;max-height:320px;object-fit:cover;border-radius:16px;background:#eaf3e7; }
+.dog-detail-close { border:0;border-radius:50%;width:40px;height:40px;font-size:23px;background:#eaf3e7;color:var(--navy);cursor:pointer; }
+.dog-detail-open { margin-top:12px; }
 .hazard-status { display:inline-block;padding:6px 11px;border-radius:999px;font-size:12px;font-weight:800; }
 .hazard-status--unconfirmed { background:var(--orange-soft);color:#94510b; }
 .hazard-status--confirmed { background:var(--green-soft);color:#176b35; }
@@ -240,6 +248,15 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
   <h2>🐕 Hunde entdecken</h2>
   <p class="muted">Hundeprofile unserer angemeldeten WUFFLY-Mitglieder. Du kannst dein eigenes Profil hier verwalten.</p>
   <div id="dogList"></div>
+  <div class="dog-detail-backdrop" id="dogDetailModal" role="dialog" aria-modal="true" aria-labelledby="dogDetailTitle">
+    <div class="dog-detail-modal">
+      <div class="dog-detail-head">
+        <h2 id="dogDetailTitle">Hundeprofil</h2>
+        <button type="button" class="dog-detail-close" id="closeDogDetail" aria-label="Schließen">×</button>
+      </div>
+      <div id="dogDetailContent"></div>
+    </div>
+  </div>
 </section>
 
 <section id="hazards">
@@ -534,6 +551,7 @@ function renderDogs() {
         <p class="muted">${escapeHTML(dog.breed || "Rasse nicht angegeben")} · ${escapeHTML(ageLabel)}</p>
         <p>📍 ${escapeHTML(dog.city || "Ort nicht angegeben")}</p>
         <p>${escapeHTML(dog.bio)}</p>
+        <button class="secondary dog-detail-open" type="button" onclick="openDogDetail('${escapeHTML(dog.id)}')">Profil ansehen</button>
         ${dog.example
           ? '<p class="muted">Beispielprofil</p>'
           : (canEdit
@@ -664,6 +682,41 @@ $("dogForm").addEventListener("submit", async event => {
   } finally {
     if (button) { button.disabled = false; button.textContent = "Profil speichern"; }
   }
+});
+
+function openDogDetail(id) {
+  const dog = [...exampleDogs, ...dogs].find(item => String(item.id) === String(id));
+  if (!dog) return;
+  const canEdit = !dog.example && !!currentAuthUser && dog.ownerId === currentAuthUser.id;
+  const ageLabel = dog.age ? (/^\\d+$/.test(String(dog.age)) ? dog.age + " Jahre" : dog.age) : "Alter nicht angegeben";
+  $("dogDetailTitle").textContent = "🐾 " + (dog.name || "Hundeprofil");
+  $("dogDetailContent").innerHTML = `
+    ${dog.photo
+      ? `<img class="dog-detail-photo" src="${escapeHTML(dog.photo)}" alt="Foto von ${escapeHTML(dog.name)}">`
+      : '<div class="dog-detail-photo" style="height:190px;display:grid;place-items:center;font-size:76px">🐶</div>'}
+    <h3>${escapeHTML(dog.name)}</h3>
+    <p><strong>Rasse:</strong> ${escapeHTML(dog.breed || "Nicht angegeben")}</p>
+    <p><strong>Alter:</strong> ${escapeHTML(ageLabel)}</p>
+    <p><strong>Ort:</strong> ${escapeHTML(dog.city || "Nicht angegeben")}</p>
+    <p><strong>Über den Hund:</strong><br>${escapeHTML(dog.bio || "Noch keine Beschreibung vorhanden.")}</p>
+    ${dog.example ? '<p class="muted">Beispielprofil</p>' : ''}
+    ${canEdit ? `<div class="actions"><button class="secondary" type="button" onclick="closeDogDetail();editDog('${dog.id}')">Bearbeiten</button><button class="danger" type="button" onclick="closeDogDetail();deleteDog('${dog.id}')">Löschen</button></div>` : ''}
+  `;
+  $("dogDetailModal").classList.add("open");
+  document.body.style.overflow = "hidden";
+}
+
+function closeDogDetail() {
+  $("dogDetailModal").classList.remove("open");
+  document.body.style.overflow = "";
+}
+
+$("closeDogDetail").addEventListener("click", closeDogDetail);
+$("dogDetailModal").addEventListener("click", event => {
+  if (event.target === $("dogDetailModal")) closeDogDetail();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeDogDetail();
 });
 
 function editDog(id) {
