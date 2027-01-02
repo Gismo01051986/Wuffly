@@ -214,6 +214,7 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
   <button data-page="dogs">Hunde</button>
   <button data-page="hazards">Gefahrenkarte</button>
   <button data-page="create">＋ Profil</button>
+  <button data-page="account">Konto</button>
   <button data-page="about">Über uns</button>
 </nav>
 
@@ -337,6 +338,41 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
   </div>
 </section>
 
+<section id="account">
+  <div class="hero">
+    <h1>Dein WUFFLY-Konto 🐾</h1>
+    <p>Registriere dich oder melde dich an, um dein persönliches WUFFLY-Konto vorzubereiten.</p>
+  </div>
+  <div class="card" id="authForms">
+    <h2>Neues Konto erstellen</h2>
+    <form id="registerForm">
+      <label for="registerName">Anzeigename</label>
+      <input id="registerName" maxlength="60" autocomplete="name" required placeholder="Dein Name">
+      <label for="registerEmail">E-Mail-Adresse</label>
+      <input id="registerEmail" type="email" autocomplete="email" required placeholder="name@example.com">
+      <label for="registerPassword">Passwort (mindestens 8 Zeichen)</label>
+      <input id="registerPassword" type="password" minlength="8" autocomplete="new-password" required>
+      <button class="primary" type="submit">Kostenlos registrieren</button>
+    </form>
+    <div class="notice">Nach der Registrierung erhältst du eine E-Mail zur Bestätigung. Verwende dafür eine E-Mail-Adresse, auf die du Zugriff hast.</div>
+    <h2>Schon ein Konto?</h2>
+    <form id="loginForm">
+      <label for="loginEmail">E-Mail-Adresse</label>
+      <input id="loginEmail" type="email" autocomplete="email" required>
+      <label for="loginPassword">Passwort</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" required>
+      <button class="secondary" type="submit">Anmelden</button>
+    </form>
+    <p id="authMessage" class="muted" role="status" aria-live="polite"></p>
+  </div>
+  <div class="card" id="accountLoggedIn" hidden>
+    <h2>Du bist angemeldet</h2>
+    <p id="accountName"></p>
+    <p id="accountEmail" class="muted"></p>
+    <button class="secondary" type="button" id="logoutButton">Abmelden</button>
+  </div>
+</section>
+
 <section id="about">
   <div class="card">
     <h2>Über WUFFLY 🐾</h2>
@@ -347,7 +383,7 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
   <div class="card">
     <h2>Wichtig zu wissen</h2>
     <div class="notice">
-      Dies ist eine frühe Demo-Version. Profile und Fotos werden nur im lokalen Browser gespeichert. Andere Besucher können sie noch nicht sehen. Es gibt noch keine echten Benutzerkonten oder gemeinsame Datenbank.
+      Die Registrierung und Anmeldung erfolgen über Supabase. Hundeprofile und Hundefotos werden in dieser Version weiterhin lokal im Browser gespeichert und sind noch nicht mit dem Benutzerkonto verknüpft.
     </div>
   </div>
 </section>
@@ -358,6 +394,7 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const STORAGE_KEY = "wuffly_profiles_v1";
 const HAZARD_STORAGE_KEY = "wuffly_hazards_v1";
@@ -399,6 +436,8 @@ const exampleDogs = [
 ];
 
 let dogs = [];
+let authClient = null;
+let currentAuthUser = null;
 let editingId = null;
 let selectedPhoto = null;
 
@@ -1122,8 +1161,104 @@ $("clearHazardLocation").addEventListener("click", () => {
   renderHazardMarkers();
 });
 
+
+function setAuthMessage(message, isError = false) {
+  const target = $("authMessage");
+  if (!target) return;
+  target.textContent = message;
+  target.style.color = isError ? "#a33b32" : "var(--muted)";
+}
+
+function renderAuthState() {
+  const forms = $("authForms");
+  const loggedIn = $("accountLoggedIn");
+  if (!forms || !loggedIn) return;
+  forms.hidden = !!currentAuthUser;
+  loggedIn.hidden = !currentAuthUser;
+  if (currentAuthUser) {
+    const metadata = currentAuthUser.user_metadata || {};
+    $("accountName").textContent = "Anzeigename: " + (metadata.display_name || "Noch kein Anzeigename");
+    $("accountEmail").textContent = currentAuthUser.email || "";
+  }
+}
+
+async function initAuth() {
+  if (!window.supabase || !window.supabase.createClient) {
+    setAuthMessage("Die Anmeldefunktion konnte nicht geladen werden. Bitte lade die Seite neu.", true);
+    return;
+  }
+  authClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  const { data, error } = await authClient.auth.getSession();
+  if (error) {
+    setAuthMessage("Der Anmeldestatus konnte nicht geladen werden.", true);
+    return;
+  }
+  currentAuthUser = data.session ? data.session.user : null;
+  renderAuthState();
+  authClient.auth.onAuthStateChange((_event, session) => {
+    currentAuthUser = session ? session.user : null;
+    renderAuthState();
+  });
+}
+
+$("registerForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!authClient) return setAuthMessage("Anmeldung ist noch nicht bereit. Bitte lade die Seite neu.", true);
+  const displayName = $("registerName").value.trim();
+  const email = $("registerEmail").value.trim();
+  const password = $("registerPassword").value;
+  if (displayName.length < 2) return setAuthMessage("Bitte gib einen Anzeigenamen mit mindestens 2 Zeichen ein.", true);
+  const button = event.submitter;
+  if (button) { button.disabled = true; button.textContent = "Konto wird erstellt …"; }
+  try {
+    const { data, error } = await authClient.auth.signUp({
+      email,
+      password,
+      options: { data: { display_name: displayName } }
+    });
+    if (error) throw error;
+    if (data.session) {
+      setAuthMessage("Dein Konto wurde erstellt und du bist angemeldet.");
+    } else {
+      setAuthMessage("Registrierung gestartet. Bitte bestätige deine E-Mail-Adresse über den Link in der Nachricht. Danach kannst du dich anmelden.");
+    }
+    $("registerForm").reset();
+  } catch (error) {
+    setAuthMessage(error.message || "Registrierung fehlgeschlagen.", true);
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Kostenlos registrieren"; }
+  }
+});
+
+$("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!authClient) return setAuthMessage("Anmeldung ist noch nicht bereit. Bitte lade die Seite neu.", true);
+  const email = $("loginEmail").value.trim();
+  const password = $("loginPassword").value;
+  const button = event.submitter;
+  if (button) { button.disabled = true; button.textContent = "Anmeldung läuft …"; }
+  try {
+    const { error } = await authClient.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    setAuthMessage("Du bist angemeldet.");
+    $("loginForm").reset();
+  } catch (error) {
+    setAuthMessage(error.message || "Anmeldung fehlgeschlagen.", true);
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Anmelden"; }
+  }
+});
+
+$("logoutButton").addEventListener("click", async () => {
+  if (!authClient) return;
+  const { error } = await authClient.auth.signOut();
+  if (error) setAuthMessage(error.message || "Abmelden fehlgeschlagen.", true);
+  else setAuthMessage("Du wurdest abgemeldet.");
+});
+
 loadDogs();
 loadHazards();
+initAuth();
 </script>
 </body>
 </html>
