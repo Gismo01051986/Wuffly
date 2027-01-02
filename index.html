@@ -238,7 +238,7 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
 
 <section id="dogs">
   <h2>🐕 Hunde entdecken</h2>
-  <p class="muted">Beispielprofile und Profile, die du auf diesem Gerät angelegt hast.</p>
+  <p class="muted">Hundeprofile unserer angemeldeten WUFFLY-Mitglieder. Du kannst dein eigenes Profil hier verwalten.</p>
   <div id="dogList"></div>
 </section>
 
@@ -328,7 +328,7 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
       <label for="photo">Hundefoto (optional)</label>
       <input id="photo" type="file" accept="image/*">
       <img id="photoPreview" alt="Foto-Vorschau">
-      <p class="muted">Das Foto wird lokal auf diesem Gerät verarbeitet und verkleinert.</p>
+      <p class="muted">Das Foto wird verkleinert und sicher im privaten WUFFLY-Fotospeicher abgelegt. Sichtbar ist es für angemeldete Mitglieder.</p>
 
       <div class="actions">
         <button class="primary" type="submit">Profil speichern</button>
@@ -383,7 +383,7 @@ footer { text-align:center;padding:28px 20px;color:var(--muted);font-size:13px; 
   <div class="card">
     <h2>Wichtig zu wissen</h2>
     <div class="notice">
-      Die Registrierung und Anmeldung erfolgen über Supabase. Hundeprofile und Hundefotos werden in dieser Version weiterhin lokal im Browser gespeichert und sind noch nicht mit dem Benutzerkonto verknüpft.
+      Die Registrierung und Anmeldung erfolgen über Supabase. Hundeprofile werden zentral in Supabase gespeichert und deinem Benutzerkonto zugeordnet. Angemeldete Mitglieder können Profile und Fotos ansehen; bearbeiten und löschen kann nur der jeweilige Besitzer.
     </div>
   </div>
 </section>
@@ -443,26 +443,41 @@ let selectedPhoto = null;
 
 const $ = id => document.getElementById(id);
 
-function loadDogs() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    dogs = saved ? JSON.parse(saved) : [];
-    if (!Array.isArray(dogs)) dogs = [];
-  } catch(error) {
+async function loadDogs() {
+  if (!authClient || !currentAuthUser) {
     dogs = [];
-    alert("Gespeicherte Profile konnten nicht geladen werden.");
+    renderDogs();
+    return;
   }
+  const { data, error } = await authClient
+    .from("dogs")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.error(error);
+    alert("Hundeprofile konnten gerade nicht aus Supabase geladen werden.");
+    return;
+  }
+  dogs = await Promise.all((data || []).map(async row => {
+    let photo = "";
+    if (row.photo_url) {
+      const { data: signed, error: photoError } = await authClient
+        .storage.from("dog-photos").createSignedUrl(row.photo_url, 3600);
+      if (!photoError && signed) photo = signed.signedUrl;
+    }
+    return {
+      id: row.id,
+      ownerId: row.owner_id,
+      name: row.name || "",
+      breed: row.breed || "",
+      age: row.age === null ? "" : String(row.age),
+      city: row.city || "",
+      bio: row.bio || "",
+      photo,
+      photoPath: row.photo_url || ""
+    };
+  }));
   renderDogs();
-}
-
-function saveDogs() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(dogs));
-    return true;
-  } catch(error) {
-    alert("Speichern nicht möglich. Der Browserspeicher könnte voll sein. Versuche ein kleineres Foto.");
-    return false;
-  }
 }
 
 function showPage(page) {
@@ -501,32 +516,35 @@ function escapeHTML(value) {
 
 function renderDogs() {
   const list = $("dogList");
-  const profiles = allDogs();
-
-  if(!profiles.length) {
-    list.innerHTML = '<div class="card">Noch keine Profile vorhanden.</div>';
+  const profiles = [...exampleDogs, ...dogs];
+  if (!profiles.length) {
+    list.innerHTML = '<div class="card">Noch keine Hundeprofile vorhanden.</div>';
     return;
   }
-
-  list.innerHTML = profiles.map(dog => `
-    <div class="card dog-card">
-      ${dog.photo
-        ? `<img class="dog-photo" src="${dog.photo}" alt="Foto von ${escapeHTML(dog.name)}">`
-        : `<div class="dog-photo" style="display:grid;place-items:center;font-size:65px">🐶</div>`
-      }
-      <h3>${escapeHTML(dog.name)}</h3>
-      <p class="muted">${escapeHTML(dog.breed)} · ${escapeHTML(dog.age)}</p>
-      <p>📍 ${escapeHTML(dog.city)}</p>
-      <p>${escapeHTML(dog.bio)}</p>
-      ${dog.example
-        ? '<p class="muted">Beispielprofil</p>'
-        : `<div class="actions">
-            <button class="secondary" onclick="editDog('${dog.id}')">Bearbeiten</button>
-            <button class="danger" onclick="deleteDog('${dog.id}')">Löschen</button>
-          </div>`
-      }
-    </div>
-  `).join("");
+  list.innerHTML = profiles.map(dog => {
+    const canEdit = !!currentAuthUser && dog.ownerId === currentAuthUser.id;
+    const ageLabel = dog.age ? (String(dog.age).match(/\\d/) && /^\\d+$/.test(String(dog.age)) ? dog.age + " Jahre" : dog.age) : "Alter nicht angegeben";
+    return `
+      <div class="card dog-card">
+        ${dog.photo
+          ? `<img class="dog-photo" src="${escapeHTML(dog.photo)}" alt="Foto von ${escapeHTML(dog.name)}">`
+          : `<div class="dog-photo" style="display:grid;place-items:center;font-size:65px">🐶</div>`
+        }
+        <h3>${escapeHTML(dog.name)}</h3>
+        <p class="muted">${escapeHTML(dog.breed || "Rasse nicht angegeben")} · ${escapeHTML(ageLabel)}</p>
+        <p>📍 ${escapeHTML(dog.city || "Ort nicht angegeben")}</p>
+        <p>${escapeHTML(dog.bio)}</p>
+        ${dog.example
+          ? '<p class="muted">Beispielprofil</p>'
+          : (canEdit
+            ? `<div class="actions">
+                <button class="secondary" onclick="editDog('${dog.id}')">Bearbeiten</button>
+                <button class="danger" onclick="deleteDog('${dog.id}')">Löschen</button>
+              </div>`
+            : '<p class="muted">Mitgliedsprofil</p>')
+        }
+      </div>`;
+  }).join("");
 }
 
 $("photo").addEventListener("change", async event => {
@@ -580,46 +598,77 @@ function compressImage(file) {
   });
 }
 
-$("dogForm").addEventListener("submit", event => {
+$("dogForm").addEventListener("submit", async event => {
   event.preventDefault();
-
+  if (!currentAuthUser || !authClient) {
+    alert("Bitte melde dich zuerst über den Bereich „Konto“ an.");
+    showPage("account");
+    return;
+  }
   const existing = dogs.find(d => d.id === editingId);
-
-  const profile = {
-    id: editingId || ("dog-" + Date.now()),
-    name: $("dogName").value.trim(),
-    breed: $("breed").value.trim(),
-    age: $("age").value.trim(),
-    city: $("city").value.trim(),
-    bio: $("bio").value.trim(),
-    photo: selectedPhoto !== null
-      ? selectedPhoto
-      : (existing ? existing.photo : "")
-  };
-
-  if(!profile.name) {
+  const name = $("dogName").value.trim();
+  if (!name) {
     alert("Bitte gib einen Hundenamen ein.");
     return;
   }
-
-  if(editingId) {
-    dogs = dogs.map(d => d.id === editingId ? profile : d);
-  } else {
-    dogs.push(profile);
+  const ageText = $("age").value.trim();
+  const ageNumber = ageText ? Number.parseInt(ageText, 10) : null;
+  if (ageText && (!Number.isInteger(ageNumber) || ageNumber < 0)) {
+    alert("Bitte gib das Alter als Zahl in Jahren ein, zum Beispiel 3.");
+    return;
   }
-
-  if(saveDogs()) {
+  const button = event.submitter;
+  if (button) { button.disabled = true; button.textContent = "Profil wird gespeichert …"; }
+  let uploadedPath = null;
+  try {
+    let photoPath = existing ? (existing.photoPath || "") : "";
+    if (selectedPhoto) {
+      const blob = await (await fetch(selectedPhoto)).blob();
+      uploadedPath = currentAuthUser.id + "/" + crypto.randomUUID() + ".jpg";
+      const { error: uploadError } = await authClient.storage
+        .from("dog-photos")
+        .upload(uploadedPath, blob, { contentType: "image/jpeg", upsert: false });
+      if (uploadError) throw uploadError;
+      photoPath = uploadedPath;
+    }
+    const values = {
+      name,
+      breed: $("breed").value.trim() || null,
+      age: ageNumber,
+      city: $("city").value.trim() || null,
+      bio: $("bio").value.trim() || null,
+      photo_url: photoPath || null
+    };
+    let result;
+    if (editingId) {
+      result = await authClient.from("dogs").update(values)
+        .eq("id", editingId).eq("owner_id", currentAuthUser.id);
+    } else {
+      result = await authClient.from("dogs").insert({
+        ...values,
+        owner_id: currentAuthUser.id
+      });
+    }
+    if (result.error) throw result.error;
+    if (existing && existing.photoPath && uploadedPath) {
+      await authClient.storage.from("dog-photos").remove([existing.photoPath]);
+    }
     resetForm();
-    renderDogs();
+    await loadDogs();
     showPage("dogs");
-    alert("Das Hundeprofil wurde gespeichert! 🐾");
+    alert("Das Hundeprofil wurde in WUFFLY gespeichert! 🐾");
+  } catch(error) {
+    console.error(error);
+    if (uploadedPath) await authClient.storage.from("dog-photos").remove([uploadedPath]);
+    alert("Das Profil konnte nicht gespeichert werden: " + (error.message || "Bitte versuche es erneut."));
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Profil speichern"; }
   }
 });
 
 function editDog(id) {
   const dog = dogs.find(d => d.id === id);
-  if(!dog) return;
-
+  if (!dog || !currentAuthUser || dog.ownerId !== currentAuthUser.id) return;
   editingId = id;
   selectedPhoto = null;
   $("formTitle").textContent = "Hundeprofil bearbeiten";
@@ -629,21 +678,27 @@ function editDog(id) {
   $("city").value = dog.city;
   $("bio").value = dog.bio;
   $("photo").value = "";
-
   $("photoPreview").style.display = dog.photo ? "block" : "none";
-  if(dog.photo) $("photoPreview").src = dog.photo;
-
+  if (dog.photo) $("photoPreview").src = dog.photo;
   showPage("create");
 }
 
-function deleteDog(id) {
+async function deleteDog(id) {
   const dog = dogs.find(d => d.id === id);
-  if(!dog) return;
-
-  if(!confirm("Möchtest du das Profil von " + dog.name + " wirklich löschen?")) return;
-
-  dogs = dogs.filter(d => d.id !== id);
-  if(saveDogs()) renderDogs();
+  if (!dog || !currentAuthUser || dog.ownerId !== currentAuthUser.id) return;
+  if (!confirm("Möchtest du das Profil von " + dog.name + " wirklich löschen?")) return;
+  const { error } = await authClient.from("dogs").delete()
+    .eq("id", id).eq("owner_id", currentAuthUser.id);
+  if (error) {
+    alert("Das Hundeprofil konnte nicht gelöscht werden: " + error.message);
+    return;
+  }
+  if (dog.photoPath) {
+    const { error: photoError } = await authClient.storage.from("dog-photos").remove([dog.photoPath]);
+    if (photoError) console.error(photoError);
+  }
+  await loadDogs();
+  alert("Das Hundeprofil wurde gelöscht.");
 }
 
 function resetForm() {
@@ -1195,9 +1250,11 @@ async function initAuth() {
   }
   currentAuthUser = data.session ? data.session.user : null;
   renderAuthState();
+  await loadDogs();
   authClient.auth.onAuthStateChange((_event, session) => {
     currentAuthUser = session ? session.user : null;
     renderAuthState();
+    loadDogs();
   });
 }
 
@@ -1259,7 +1316,7 @@ $("logoutButton").addEventListener("click", async () => {
   else setAuthMessage("Du wurdest abgemeldet.");
 });
 
-loadDogs();
+renderDogs();
 loadHazards();
 initAuth();
 </script>
